@@ -1,0 +1,31 @@
+# AGENTS — desk-companion
+
+ESP32-S3 firmware for a kids' desk companion. Arduino framework via PlatformIO.
+The device is a satellite; STT, LLM and tool calls run on a home server.
+
+## Build
+
+- `pio run` — compile
+- `pio run -t upload` — flash over the UART USB-C port
+- `pio device monitor` — serial, 115200
+
+## Hardware
+
+- ESP32-S3 DevKitC-1 clone, N16R8: 16 MB flash, 8 MB octal PSRAM.
+- Pin map in README; keep it in sync with `src/pins.h`.
+- Reserved: 0, 3, 19, 20, 35-37, 39-46.
+- 3V3: display, INMP441. 5Vin: MAX98357A, WS2812.
+
+## Conventions
+
+- C++17, English comments and docs.
+- No secrets, keys, tokens or server URLs in the repo.
+- No blocking work in `loop()` once audio starts; use tasks and queues.
+- Prefer small modules (`display`, `audio_in`, `audio_out`, `net`) over one sketch.
+- Hardware-in-the-loop: every change must build; peripherals are verified on the bench.
+
+## Safety
+
+- Never exceed 20 mA per GPIO.
+- Do not power 5 V parts from 3V3.
+- Check that PSRAM is detected after any board configuration change.
