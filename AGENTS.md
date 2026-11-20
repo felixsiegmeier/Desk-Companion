@@ -24,6 +24,19 @@ The device is a satellite; STT, LLM and tool calls run on a home server.
 - Prefer small modules (`display`, `audio_in`, `audio_out`, `net`) over one sketch.
 - Hardware-in-the-loop: every change must build; peripherals are verified on the bench.
 
+## Vault context
+
+The Obsidian vault is the project's planning layer:
+`~/Documents/Obsidian Vault`
+
+- `Projects/Desk Companion/_START.md` — project hub: goal, architecture, decisions, open points
+- `Projects/Desk Companion/Desk Companion — Pin-Plan.md` — wiring, power, bring-up order
+- `00_Meta/Companion/Core.md` — durable user and project memory
+- `AGENTS.md` — vault-wide conventions (only relevant when editing the vault)
+- `00_Meta/copilot/copilot-conversations/agent__Okay..._let's_start_a_new_Project_for_an_IA-empowered_desk@20261120_161928.md` — planning chat from 2026-11-20
+
+Read `_START.md` and the pin plan before changing hardware assumptions. When a hardware decision changes, update the pin plan and `_START.md` in the same task. Otherwise the vault is read-only. The chat transcript is a snapshot and may lag; `CURRENT_PLAN.md` and the vault notes are authoritative.
+
 ## Safety
 
 - Never exceed 20 mA per GPIO.
