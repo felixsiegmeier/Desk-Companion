@@ -4,8 +4,9 @@ Firmware for a small AI desk companion for kids. The ESP32-S3 is a satellite:
 audio capture, playback, display and wake word run on-device. Speech-to-text,
 LLM and tool calls live in a service on the home server.
 
-Status: **bring-up** - board, WS2812 stick and MAX98357A running; display, mic and
-button not wired yet.
+Status: **first conversations work.** Button, microphone, amplifier, display,
+LED stick and button are wired and the device runs a full turn against the Pi
+service: record, ask, speak, stay listening for a follow-up.
 
 ## Hardware
 
@@ -49,8 +50,14 @@ pio run -e display_test -t upload  # GC9A01 test, src/display_test.cpp
 pio run -e face_test -t upload     # emotion face demo, src/face_test.cpp
 pio run -e mic_test -t upload      # INMP441 levels, src/mic_test.cpp
 pio run -e loopback_test -t upload # mic to amp via button, src/loopback_test.cpp
+pio run -e tts_test -t upload      # SAM speech, src/tts_test.cpp
+pio run -e companion -t upload     # the product firmware, src/app/
 pio device monitor
 ```
+
+The product firmware needs `include/secrets.h` with the WiFi credentials and
+the server address. That file is gitignored; see `include/secrets.h` for the
+fields.
 
 Only one sketch runs at a time. Without `-e` the default environment builds
 `src/main.cpp`; each test environment builds its own `src/<name>.cpp` instead.
@@ -67,4 +74,6 @@ blinking dim white.
 - [x] INMP441: I2S levels, L/R tied to GND
 - [x] Button on GPIO4
 - [x] Loopback: mic to amp, button triggered
-- [ ] ESP to server link
+- [x] ESP to server link (raw POST, streamed reply)
+- [ ] LED behaviour, face expressions in the firmware
+- [ ] 5 V supply for amplifier and stick
