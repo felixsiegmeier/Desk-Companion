@@ -1,0 +1,264 @@
+#include "companion.h"
+
+#include <Arduino.h>
+
+#include "audio_in.h"
+#include "net.h"
+#include "audio_out.h"
+#include "pins.h"
+#include "ui.h"
+
+namespace companion {
+namespace {
+
+// How long the mic stays open after the robot finished speaking.
+constexpr uint32_t kLatchMs = 4000;
+// Silence after playback before the mic opens; the amplifier and room ring.
+constexpr uint32_t kTailMs = 300;
+// Assume the amplifier is still settling; the VAD stays blind for this long.
+constexpr uint32_t kLatchGuardMs = 400;
+// Placeholder for the network round trip until the HTTP client exists.
+// Small pause before the blocking HTTP call so the LED switches visibly.
+constexpr uint32_t kThinkingMs = 150;
+constexpr size_t kAudioFrames = 480;  // 30 ms at 16 kHz
+
+int16_t gAudioBuf[kAudioFrames];
+constexpr uint32_t kErrorMs = 2000;
+constexpr uint32_t kDebounceMs = 40;
+
+enum class State : uint8_t {
+  kIdle,
+  kListening,
+  kThinking,
+  kSpeaking,
+  kLatch,
+  kError,
+};
+
+State gState = State::kIdle;
+uint32_t gStateSince = 0;
+uint32_t gLatchStart = 0;
+uint32_t gPlaybackDone = 0;
+bool gCaptureRunning = false;
+
+bool gRawPressed = false;
+bool gStablePressed = false;
+uint32_t gRawChangeMs = 0;
+bool gPressEvent = false;
+
+const char* stateName(State state) {
+  switch (state) {
+    case State::kIdle:
+      return "idle";
+    case State::kListening:
+      return "listening";
+    case State::kThinking:
+      return "thinking";
+    case State::kSpeaking:
+      return "speaking";
+    case State::kLatch:
+      return "latch";
+    case State::kError:
+      return "error";
+  }
+  return "?";
+}
+
+void enter(State state, uint32_t now) {
+  gState = state;
+  gStateSince = now;
+  gPlaybackDone = 0;
+  Serial.printf("state: %s\n", stateName(state));
+}
+
+void stopCapture() {
+  if (gCaptureRunning) {
+    audio_in::endCapture();
+    gCaptureRunning = false;
+  }
+}
+
+void startCapture(uint32_t guardMs = 600) {
+  audio_in::startCapture(guardMs);
+  gCaptureRunning = true;
+}
+
+void startListening(uint32_t now) {
+  startCapture();
+  ui::setState(ui::State::kListening);
+  enter(State::kListening, now);
+}
+
+void toIdle(uint32_t now) {
+  stopCapture();
+  audio_out::stop();
+  ui::setState(ui::State::kIdle);
+  enter(State::kIdle, now);
+}
+
+void pollButton(uint32_t now) {
+  const bool raw = digitalRead(pins::kButton) == LOW;
+  if (raw != gRawPressed) {
+    gRawPressed = raw;
+    gRawChangeMs = now;
+  }
+  if (gRawPressed == gStablePressed || now - gRawChangeMs < kDebounceMs) {
+    return;
+  }
+  gStablePressed = gRawPressed;
+  if (gStablePressed) {
+    gPressEvent = true;
+  }
+}
+
+void handlePress(uint32_t now) {
+  if (!gPressEvent) {
+    return;
+  }
+  gPressEvent = false;
+  if (gState == State::kSpeaking) {
+    net::endTurn();
+    audio_out::stop();
+    startListening(now);  // barge-in: cut the answer, listen again
+  } else if (gState == State::kIdle || gState == State::kLatch) {
+    stopCapture();
+    startListening(now);
+  }
+}
+
+}  // namespace
+
+bool begin() {
+  pinMode(pins::kButton, INPUT_PULLUP);
+
+  if (!ui::begin()) {
+    Serial.println("ui init failed");
+  }
+  if (!audio_out::begin()) {
+    Serial.println("amp init failed");
+    return false;
+  }
+  if (!audio_in::begin()) {
+    Serial.println("mic init failed");
+    return false;
+  }
+  if (!net::begin()) {
+    Serial.println("wifi init failed, will retry");
+  }
+  ui::setState(ui::State::kIdle);
+  enter(State::kIdle, millis());
+  return true;
+}
+
+void tick() {
+  const uint32_t now = millis();
+  pollButton(now);
+  handlePress(now);
+
+  switch (gState) {
+    case State::kIdle:
+      net::maintain(now);
+      break;
+
+    case State::kListening: {
+      const audio_in::Result result = audio_in::poll();
+      if ((now - gStateSince) % 500 < 20) {
+        Serial.printf("listen %lu ms: floor %.0f rms %.0f\n",
+                      static_cast<unsigned long>(now - gStateSince),
+                      audio_in::noiseFloor(), audio_in::lastRms());
+      }
+      if (result == audio_in::Result::kDone ||
+          result == audio_in::Result::kOverflow) {
+        stopCapture();
+        const uint32_t elapsed = now - gStateSince;
+        const size_t captured = audio_in::sampleCount();
+        const uint32_t rate =
+            elapsed > 0 ? static_cast<uint32_t>(captured * 1000.0 / elapsed) : 0;
+        Serial.printf("captured %u samples in %lu ms -> %u Hz\n",
+                      static_cast<unsigned>(captured),
+                      static_cast<unsigned long>(elapsed),
+                      static_cast<unsigned>(rate));
+        ui::setState(ui::State::kThinking);
+        enter(State::kThinking, now);
+      } else if (result == audio_in::Result::kTooShort) {
+        Serial.println("too short, back to idle");
+        toIdle(now);
+      }
+      break;
+    }
+
+    case State::kThinking:
+      if (now - gStateSince >= kThinkingMs) {
+        if (net::startTurn(audio_in::samples(), audio_in::sampleCount(),
+                           audio_in::kSampleRate)) {
+          audio_out::streamBegin(net::replyRate());
+          ui::setState(ui::State::kSpeaking);
+          enter(State::kSpeaking, now);
+        } else {
+          Serial.println("turn failed");
+          net::endTurn();
+          ui::setState(ui::State::kError);
+          enter(State::kError, now);
+        }
+      }
+      break;
+
+    case State::kSpeaking:
+      if (gPlaybackDone == 0) {
+        size_t frames = 0;
+        if (net::readAudio(gAudioBuf, kAudioFrames, &frames) && frames > 0) {
+          audio_out::streamWrite(gAudioBuf, frames);
+          ui::setLevel(audio_out::level());
+        } else {
+          net::endTurn();
+          audio_out::streamEnd();
+          ui::setLevel(0.0f);
+          gPlaybackDone = now;
+        }
+      } else if (now - gPlaybackDone >= kTailMs) {
+        startCapture(1000);  // the amplifier rings longer than the mic
+        gLatchStart = now;
+        ui::setState(ui::State::kLatch);
+        ui::setProgress(1.0f);
+        enter(State::kLatch, now);
+        Serial.printf("latch: floor %.0f\n", audio_in::noiseFloor());
+      }
+      break;
+
+    case State::kLatch: {
+      const uint32_t elapsed = now - gLatchStart;
+      if (elapsed >= kLatchMs) {
+        toIdle(now);
+        break;
+      }
+      ui::setProgress(1.0f - static_cast<float>(elapsed) / kLatchMs);
+
+      audio_in::poll();
+      if (elapsed < 1500) {
+        Serial.printf("  latch %4lu ms rms %5.0f\n",
+                      static_cast<unsigned long>(elapsed), audio_in::lastRms());
+      } else if (elapsed % 500 < 20) {
+        Serial.printf("latch %lu ms: floor %.0f rms %.0f\n",
+                      static_cast<unsigned long>(elapsed), audio_in::noiseFloor(),
+                      audio_in::lastRms());
+      }
+      if (audio_in::triggered()) {
+        Serial.printf("follow-up detected (floor %.0f, rms %.0f)\n",
+                      audio_in::noiseFloor(), audio_in::lastRms());
+        ui::setState(ui::State::kListening);
+        enter(State::kListening, now);
+      }
+      break;
+    }
+
+    case State::kError:
+      if (now - gStateSince >= kErrorMs) {
+        toIdle(now);
+      }
+      break;
+  }
+
+  ui::tick(now);
+}
+
+}  // namespace companion

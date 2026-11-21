@@ -1,0 +1,326 @@
+#include "net.h"
+
+#include <WiFi.h>
+#include <WiFiClient.h>
+
+#include "secrets.h"
+
+namespace net {
+namespace {
+
+constexpr uint32_t kWifiTimeoutMs = 20000;
+constexpr uint32_t kReconnectIntervalMs = 5000;
+constexpr uint16_t kConnectTimeoutMs = 8000;
+constexpr uint32_t kIoTimeoutMs = 5000;
+constexpr size_t kSendChunkBytes = 4096;
+
+WiFiClient gClient;
+bool gWifi = false;
+uint32_t gLastAttempt = 0;
+uint32_t gAttemptStart = 0;
+bool gConnecting = false;
+uint32_t gReplyRate = 22050;
+bool gStreaming = false;
+
+/** Writes a small WAV header with the real payload length. */
+void writeWavHeader(uint8_t* out, size_t pcmBytes, uint32_t rate) {
+  const uint32_t riffSize = 36 + pcmBytes;
+  memcpy(out, "RIFF", 4);
+  memcpy(out + 4, &riffSize, 4);
+  memcpy(out + 8, "WAVEfmt ", 8);
+  const uint32_t fmtSize = 16;
+  memcpy(out + 16, &fmtSize, 4);
+  const uint16_t pcm = 1;
+  memcpy(out + 20, &pcm, 2);
+  const uint16_t channels = 1;
+  memcpy(out + 22, &channels, 2);
+  memcpy(out + 24, &rate, 4);
+  const uint32_t byteRate = rate * 2;
+  memcpy(out + 28, &byteRate, 4);
+  const uint16_t blockAlign = 2;
+  memcpy(out + 32, &blockAlign, 2);
+  const uint16_t bits = 16;
+  memcpy(out + 34, &bits, 2);
+  memcpy(out + 36, "data", 4);
+  const uint32_t dataSize = pcmBytes;
+  memcpy(out + 40, &dataSize, 4);
+}
+
+// Non-blocking: WiFi.begin() is started once, the link is polled from the main
+// loop. Blocking here froze the whole device for up to 20 s.
+bool connectWifi(uint32_t now) {
+  if (WiFi.status() == WL_CONNECTED) {
+    if (gConnecting) {
+      gConnecting = false;
+      gWifi = true;
+      Serial.printf("wifi: %s\n", WiFi.localIP().toString().c_str());
+    }
+    return true;
+  }
+  if (gConnecting) {
+    if (now - gAttemptStart > kWifiTimeoutMs) {
+      gConnecting = false;
+      gWifi = false;
+      Serial.println("wifi: timeout, retrying later");
+    }
+    return false;
+  }
+  if (now - gLastAttempt < kReconnectIntervalMs) {
+    return false;
+  }
+  gLastAttempt = now;
+  gAttemptStart = now;
+  gConnecting = true;
+  gWifi = false;
+  Serial.printf("wifi: connecting to %s\n", kWifiSsid);
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(kWifiSsid, kWifiPassword);
+  return false;
+}
+
+/** Reads bytes until the header/body separator or a timeout. */
+bool readResponseHeaders() {
+  uint8_t buf[512];
+  size_t len = 0;
+  const uint32_t deadline = millis() + kIoTimeoutMs;
+  while (millis() < deadline && len < sizeof(buf) - 1) {
+    if (!gClient.available()) {
+      delay(2);
+      continue;
+    }
+    const int c = gClient.read();
+    if (c < 0) {
+      continue;
+    }
+    buf[len++] = static_cast<uint8_t>(c);
+    if (len >= 4 && memcmp(buf + len - 4, "\r\n\r\n", 4) == 0) {
+      if (memcmp(buf, "HTTP/1.1 200", 12) != 0 &&
+          memcmp(buf, "HTTP/1.0 200", 12) != 0) {
+        Serial.printf("http: %.40s\n", reinterpret_cast<char*>(buf));
+        return false;
+      }
+      return true;
+    }
+  }
+  Serial.println("http: header timeout");
+  return false;
+}
+
+/** Decodes HTTP chunked transfer encoding.
+
+ * uvicorn streams the reply, so the body arrives as hex-sized chunks. Reading
+ * the socket directly would mix the size lines into the audio.
+ */
+class ChunkedReader {
+ public:
+  explicit ChunkedReader(WiFiClient& client) : client_(client) {}
+
+  /** Reads up to max payload bytes; returns 0 at the end of the stream. */
+  int read(uint8_t* dst, size_t max) {
+    if (finished_) {
+      return 0;
+    }
+    if (left_ == 0 && !nextChunk()) {
+      return 0;
+    }
+    size_t want = max < left_ ? max : left_;
+    size_t got = 0;
+    const uint32_t deadline = millis() + kIoTimeoutMs;
+    while (got < want && millis() < deadline) {
+      const int available = client_.available();
+      if (available <= 0) {
+        if (!client_.connected()) {
+          break;
+        }
+        delay(1);
+        continue;
+      }
+      const size_t chunk = static_cast<size_t>(available) < (want - got)
+                               ? static_cast<size_t>(available)
+                               : (want - got);
+      const int n = client_.read(dst + got, chunk);
+      if (n <= 0) {
+        break;
+      }
+      got += n;
+    }
+    left_ -= got;
+    if (left_ == 0) {
+      readLine(nullptr, 0, true);  // trailing CRLF
+    }
+    return static_cast<int>(got);
+  }
+
+ private:
+  bool nextChunk() {
+    char line[16];
+    if (!readLine(line, sizeof(line), false)) {
+      finished_ = true;
+      return false;
+    }
+    const long size = strtol(line, nullptr, 16);
+    if (size <= 0) {
+      finished_ = true;
+      return false;
+    }
+    left_ = static_cast<size_t>(size);
+    return true;
+  }
+
+  bool readLine(char* out, size_t max, bool drain) {
+    size_t n = 0;
+    const uint32_t deadline = millis() + kIoTimeoutMs;
+    while (millis() < deadline) {
+      if (!client_.available()) {
+        if (!client_.connected()) {
+          return false;
+        }
+        delay(1);
+        continue;
+      }
+      const int c = client_.read();
+      if (c < 0) {
+        delay(1);
+        continue;
+      }
+      if (c == '\n') {
+        if (out && max > 0) {
+          out[n < max ? n : max - 1] = 0;
+        }
+        return true;
+      }
+      if (c == '\r') {
+        continue;
+      }
+      if (!drain && out && n + 1 < max) {
+        out[n++] = static_cast<char>(c);
+      }
+    }
+    return false;
+  }
+
+  WiFiClient& client_;
+  size_t left_ = 0;
+  bool finished_ = false;
+};
+
+ChunkedReader* gReader = nullptr;
+
+bool readReplyWavHeader() {
+  if (gReader == nullptr) {
+    return false;
+  }
+  uint8_t wav[44];
+  size_t got = 0;
+  while (got < sizeof(wav)) {
+    const int n = gReader->read(wav + got, sizeof(wav) - got);
+    if (n <= 0) {
+      break;
+    }
+    got += static_cast<size_t>(n);
+  }
+  if (got < sizeof(wav) || memcmp(wav, "RIFF", 4) != 0) {
+    Serial.println("wav: bad header");
+    return false;
+  }
+  memcpy(&gReplyRate, wav + 24, 4);
+  Serial.printf("wav: reply at %u Hz\n", static_cast<unsigned>(gReplyRate));
+  return true;
+}
+
+}  // namespace
+
+bool begin() { return connectWifi(millis()); }
+
+bool wifiConnected() { return WiFi.status() == WL_CONNECTED; }
+
+void maintain(uint32_t now) { connectWifi(now); }
+
+bool startTurn(const int16_t* pcm, size_t count, uint32_t rate) {
+  if (!wifiConnected() && !connectWifi(millis())) {
+    return false;
+  }
+  endTurn();
+
+  if (!gClient.connect(kServerHost, kServerPort, kConnectTimeoutMs)) {
+    Serial.println("http: connect failed");
+    return false;
+  }
+  gClient.setTimeout(kIoTimeoutMs);
+
+  const size_t pcmBytes = count * sizeof(int16_t);
+  const size_t total = 44 + pcmBytes;
+  char header[256];
+  const int headerLen = snprintf(
+      header, sizeof(header),
+      "POST /turn_raw?device=%s HTTP/1.1\r\nHost: %s:%u\r\n"
+      "Content-Type: audio/wav\r\nContent-Length: %u\r\n"
+      "Connection: close\r\n\r\n",
+      kDeviceId, kServerHost, kServerPort, static_cast<unsigned>(total));
+  gClient.write(reinterpret_cast<const uint8_t*>(header), headerLen);
+
+  uint8_t wav[44];
+  writeWavHeader(wav, pcmBytes, rate);
+  gClient.write(wav, sizeof(wav));
+
+  const uint8_t* raw = reinterpret_cast<const uint8_t*>(pcm);
+  size_t sent = 0;
+  while (sent < pcmBytes) {
+    const size_t chunk = (pcmBytes - sent) < kSendChunkBytes
+                             ? (pcmBytes - sent)
+                             : kSendChunkBytes;
+    const size_t written = gClient.write(raw + sent, chunk);
+    if (written == 0) {
+      Serial.println("http: send stalled");
+      endTurn();
+      return false;
+    }
+    sent += written;
+  }
+
+  delete gReader;
+  gReader = new ChunkedReader(gClient);
+  if (!readResponseHeaders() || !readReplyWavHeader()) {
+    endTurn();
+    return false;
+  }
+  gStreaming = true;
+  return true;
+}
+
+bool readAudio(int16_t* buffer, size_t maxFrames, size_t* frames) {
+  *frames = 0;
+  if (!gStreaming || gReader == nullptr) {
+    return false;
+  }
+  uint8_t* raw = reinterpret_cast<uint8_t*>(buffer);
+  const size_t want = maxFrames * sizeof(int16_t);
+  size_t got = 0;
+  while (got < want) {
+    const int n = gReader->read(raw + got, want - got);
+    if (n <= 0) {
+      break;
+    }
+    got += static_cast<size_t>(n);
+  }
+  *frames = got / sizeof(int16_t);
+  if (got % sizeof(int16_t) != 0) {
+    *frames = got / sizeof(int16_t);  // drop a trailing odd byte
+  }
+  if (*frames == 0) {
+    gStreaming = false;
+    return false;
+  }
+  return true;
+}
+
+uint32_t replyRate() { return gReplyRate; }
+
+void endTurn() {
+  gStreaming = false;
+  delete gReader;
+  gReader = nullptr;
+  gClient.stop();
+}
+
+}  // namespace net
