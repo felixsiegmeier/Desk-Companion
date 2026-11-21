@@ -3,6 +3,7 @@
 namespace {
 
 constexpr uint8_t kStatusLedPin = 48;  // onboard WS2812
+constexpr uint8_t kStatusLevel = 5;    // per channel, 0-255
 constexpr uint32_t kBlinkMs = 500;
 
 }  // namespace
@@ -17,11 +18,11 @@ void setup() {
                 ESP.getChipModel(), ESP.getChipCores(),
                 static_cast<unsigned>(ESP.getFlashChipSize() / (1024U * 1024U)),
                 static_cast<unsigned>(ESP.getPsramSize() / (1024U * 1024U)));
-  Serial.println("Expect: PSRAM 8 MB, onboard LED blinking red");
+  Serial.println("Expect: PSRAM 8 MB, onboard LED blinking dim white");
 }
 
 void loop() {
-  neopixelWrite(kStatusLedPin, 0, 0, 16);
+  neopixelWrite(kStatusLedPin, kStatusLevel, kStatusLevel, kStatusLevel);
   delay(kBlinkMs);
   neopixelWrite(kStatusLedPin, 0, 0, 0);
   delay(kBlinkMs);

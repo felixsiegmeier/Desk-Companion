@@ -33,7 +33,7 @@ Reserved: 0, 3, 19, 20, 35-37 (octal PSRAM), 39-46.
 
 1. VS Code with the PlatformIO IDE extension.
 2. Open this folder, wait for the first dependency install.
-3. Connect the **UART** USB-C port (CP2102), then:
+3. Connect the **UART** USB-C port (CH343 USB-serial), then:
 
 ```sh
 pio run -t upload
@@ -41,7 +41,7 @@ pio device monitor
 ```
 
 Expected serial output: chip model, 16 MB flash, 8 MB PSRAM, onboard LED
-blinking red.
+blinking dim white.
 
 ## Bring-up checklist
 
