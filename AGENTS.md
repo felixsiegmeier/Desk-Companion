@@ -21,7 +21,8 @@ The device is a satellite; STT, LLM and tool calls run on a home server.
 - C++17, English comments and docs.
 - No secrets, keys, tokens or server URLs in the repo.
 - No blocking work in `loop()` once audio starts; use tasks and queues.
-- Prefer small modules (`display`, `audio_in`, `audio_out`, `net`) over one sketch.
+- Trigger is abstracted: button now, wake word later; keep a `TurnTrigger` seam.
+- Prefer small modules (`display`, `button`, `audio_in`, `audio_out`, `feedback`, `net`) over one sketch.
 - Hardware-in-the-loop: every change must build; peripherals are verified on the bench.
 
 ## Vault context
@@ -31,6 +32,8 @@ The Obsidian vault is the project's planning layer:
 
 - `Projects/Desk Companion/_START.md` — project hub: goal, architecture, decisions, open points
 - `Projects/Desk Companion/Desk Companion — Pin-Plan.md` — wiring, power, bring-up order
+- `Projects/Desk Companion/Desk Companion — Audio und Feedback.md` — button semantics, VAD, tones, LED states
+- `Projects/Desk Companion/Desk Companion — Server und Raspberry Pi.md` — server prerequisites
 - `00_Meta/Companion/Core.md` — durable user and project memory
 - `AGENTS.md` — vault-wide conventions (only relevant when editing the vault)
 - `00_Meta/copilot/copilot-conversations/agent__Okay..._let's_start_a_new_Project_for_an_IA-empowered_desk@20261120_161928.md` — planning chat from 2026-11-20
