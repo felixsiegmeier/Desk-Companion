@@ -14,7 +14,7 @@ The device is a satellite; STT, LLM and tool calls run on a home server.
 - ESP32-S3 DevKitC-1 clone, N16R8: 16 MB flash, 8 MB octal PSRAM.
 - Pin map in README; keep it in sync with `src/pins.h`.
 - Reserved: 0, 3, 19, 20, 35-37, 39-46.
-- 3V3: display, INMP441. 5Vin: MAX98357A, WS2812.
+- 3V3: display, INMP441. 5Vin: MAX98357A, WS2812 via external supply (this clone's 5V pin is dead).
 
 ## Conventions
 
