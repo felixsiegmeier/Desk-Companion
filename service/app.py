@@ -320,12 +320,14 @@ async def language_model(payload: dict, device: str = Query(default="")) -> dict
     dev = resolve_device(device)
     await prepare(dev)
     try:
-        reply = await llm.chat(text, history_for(dev), prompting.system_prompt(dev))
+        answer = await llm.chat(text, history_for(dev),
+                               prompting.system_prompt(dev))
+        emotion, reply = speech.split_tag(answer)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     conv.add(dev, text, reply)
     turns.log(dev, text, reply)
-    return {"reply": reply, "device": dev}
+    return {"reply": reply, "emotion": emotion, "device": dev}
 
 
 async def run_turn(audio: bytes, voice: str, device: str,
