@@ -69,6 +69,13 @@ void setProgress(float progress);
 void setLightOverride(const uint8_t* rgb, uint8_t count, float level, uint32_t ms);
 
 /**
+ * Shows a dot while messages are waiting.
+ *
+ * @param count  Number of waiting notices; 0 hides the dot.
+ */
+void setBadge(uint8_t count);
+
+/**
  * Draws a timer ring that runs down.
  *
  * @param secondsLeft  Remaining time; 0 clears the ring.

@@ -101,6 +101,18 @@ async def timer(device: str, seconds_left: int, total_seconds: int) -> None:
                         f"{max(0, int(seconds_left))},{max(1, int(total_seconds))}")
 
 
+async def notice(device: str, waiting: int) -> None:
+    """Tells the device how many notices are waiting.
+
+    The device shows a dot while the count is above zero.
+
+    Args:
+        device (str): Device id.
+        waiting (int): Number of waiting notices.
+    """
+    await publish_async(f"desk/{device}/notice", str(max(0, int(waiting))))
+
+
 async def set_light(device: str, colours: list[str] | str, level: float = 0.8,
                     seconds: int = 60) -> str:
     """Sets the LED strip of a device.

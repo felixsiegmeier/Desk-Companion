@@ -319,6 +319,32 @@ def sentence_end(buffer: str) -> int:
     return 0
 
 
+def _load_arguments(raw: str) -> dict:
+    """Parses tool arguments, repairing a stream that ended a character early.
+
+    A dropped delta can cut the closing quote or brace; the call is still
+    usable, so it is completed instead of failing the turn.
+
+    Args:
+        raw (str): Arguments as they arrived.
+
+    Returns:
+        dict: Parsed arguments.
+
+    Raises:
+        json.JSONDecodeError: If no repair works.
+    """
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        for suffix in ('"}', '"}}', "}", "}}"):
+            try:
+                return json.loads(raw + suffix)
+            except json.JSONDecodeError:
+                continue
+        raise
+
+
 def _parse_rgb(value) -> tuple[int, int, int] | None:
     """Parses ``"255,140,0"`` into a colour triple.
 
@@ -403,7 +429,7 @@ async def execute(call: dict, device: str) -> str:
         str: Short German result the model can use in its answer.
     """
     try:
-        arguments = json.loads(call.get("arguments") or "{}")
+        arguments = _load_arguments(call.get("arguments") or "{}")
     except json.JSONDecodeError:
         return "Fehler: die Argumente waren kein gueltiges JSON."
 

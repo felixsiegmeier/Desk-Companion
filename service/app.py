@@ -26,6 +26,7 @@ import home
 import json
 
 import mqtt
+import notices
 import prompting
 import speech
 import timers
@@ -75,14 +76,29 @@ app = FastAPI(title="Desk Companion", version="0.2.0")
 @app.on_event("startup")
 async def start_background() -> None:
     """Starts the timer check and the home sensor listener."""
-    timers.start(announce_text, on_done=clear_timer_ring)
+    timers.start(timer_fired, on_done=clear_timer_ring)
     home.start()
-    # Timers that survived a restart get their ring back.
+    # Timers and notices that survived a restart get their marker back.
     for device in prompting.devices():
         for timer in timers.pending(device):
             left = max(0, int(timer["due"] - time.time()))
             if left:
                 asyncio.create_task(mqtt.timer(device, left, timer["seconds"]))
+        waiting = notices.count(device)
+        if waiting:
+            asyncio.create_task(mqtt.notice(device, waiting))
+
+
+async def timer_fired(device: str, text: str) -> None:
+    """Speaks a due timer and keeps it as a notice.
+
+    Args:
+        device (str): Device id.
+        text (str): What the timer was set for.
+    """
+    await announce_text(device, text)
+    waiting = notices.add(device, text)
+    await mqtt.notice(device, waiting)
 
 
 async def clear_timer_ring(device: str) -> None:
@@ -389,8 +405,16 @@ async def run_turn(audio: bytes, voice: str, device: str,
             spoken = speech.Plain("Ich habe dich nicht verstanden.",
                                   edge_voice, preset_pitch)
         else:
+            system = prompting.system_prompt(dev)
+            pending = notices.peek(dev)
+            if pending:
+                lines = "; ".join(f"{item['ts']} Uhr: {item['text']}"
+                                  for item in pending)
+                system += (f"\n\n# Wartende Meldungen\n{lines}\n"
+                           "Sage dem Kind am Ende der Antwort kurz, dass das "
+                           "noch offen war.")
             emotion, spoken = await speech.open_answer(
-                transcript, history_for(dev), prompting.system_prompt(dev),
+                transcript, history_for(dev), system,
                 dev, edge_voice, preset_pitch,
                 max_tokens=speech.answer_tokens(transcript))
         t_llm = time.monotonic() - started
@@ -410,6 +434,9 @@ async def run_turn(audio: bytes, voice: str, device: str,
                 turns.log(dev, transcript, text, probe=probe,
                           stt_s=round(t_stt, 2),
                           llm_s=round(t_llm - t_stt, 2))
+                if not probe:
+                    notices.take(dev)
+                    await mqtt.notice(dev, 0)
                 print(f"turn[{dev}]: stt={t_stt:.2f}s "
                       f"first={t_llm - t_stt:.2f}s | "
                       f"{transcript!r} -> {text!r}", flush=True)

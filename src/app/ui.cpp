@@ -82,6 +82,7 @@ uint8_t gOverrideRgb[9] = {};
 float gOverrideLevel = 1.0f;
 uint32_t gOverrideUntil = 0;
 
+uint8_t gBadge = 0;
 uint32_t gTimerEnd = 0;
 uint32_t gTimerTotal = 0;
 
@@ -293,6 +294,12 @@ void drawFace(uint32_t now) {
     drawLatchRing();
   }
   drawTimerRing(now);
+  if (gBadge > 0) {
+    // A warm dot in the upper right: something is waiting for an answer.
+    const float pulse = 0.75f + 0.25f * sinf(now / 700.0f * kTwoPi);
+    const int32_t radius = 6 + static_cast<int32_t>(2 * pulse);
+    canvas.fillCircle(196, 46, radius, canvas.color565(255, 190, 80));
+  }
   canvas.pushSprite(0, 0);
 }
 
@@ -466,6 +473,8 @@ void setEmotion(Emotion emotion) {
 void setProgress(float progress) { gProgress = progress; }
 
 void setLevel(float level) { gLevel = level; }
+
+void setBadge(uint8_t count) { gBadge = count; }
 
 void setTimer(uint16_t secondsLeft, uint16_t totalSeconds) {
   if (secondsLeft == 0) {
