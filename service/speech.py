@@ -119,6 +119,11 @@ MAX_ROUNDS = 2      # one tool round; a second would just add latency
 # without a hard cap the model wrote 300-400 characters, which is 20 seconds of
 # audio and feels slow even when the answer arrives quickly.
 MAX_ANSWER_TOKENS = 90
+# A story or an explanation may run longer. Everything else stays short: the
+# cap is a safety net, the persona is what keeps answers brief.
+LONG_ANSWER_TOKENS = 220
+LONG_HINTS = ("erzaehl", "erzähl", "geschichte", "erklar", "erklär", "warum",
+              "erzaehlung", "marchen", "märchen")
 
 _PAUSE_MS = {".": 220, "!": 260, "?": 380, "…": 320, ",": 100}
 _DEFAULT_PAUSE_MS = 300
@@ -126,6 +131,20 @@ _DEFAULT_PAUSE_MS = 300
 # The model likes to bracket a mood in the middle or at the end of a reply as
 # well. Anything in brackets up to this length is protocol and never spoken.
 _TAG = re.compile(r"\[[^\]]{1,24}\]")
+
+
+def answer_tokens(question: str) -> int:
+    """Picks the answer length for a question.
+
+    Args:
+        question (str): What the child asked, already transcribed.
+
+    Returns:
+        int: Token budget for the answer.
+    """
+    lowered = question.lower()
+    return LONG_ANSWER_TOKENS if any(hint in lowered for hint in LONG_HINTS) \
+        else MAX_ANSWER_TOKENS
 
 
 def strip_tags(text: str) -> str:

@@ -1,6 +1,7 @@
 #include "companion.h"
 
 #include <Arduino.h>
+#include <esp_heap_caps.h>
 
 #include "audio_in.h"
 #include "bus.h"
@@ -24,8 +25,17 @@ constexpr uint32_t kThinkingMs = 150;
 constexpr size_t kAudioFrames = 480;  // 30 ms at 16 kHz
 
 int16_t gAudioBuf[kAudioFrames];
+int16_t* gPhrase = nullptr;
+size_t gPhraseFrames = 0;
+uint32_t gPhraseRate = 22050;
+bool gPhraseReady = false;
+uint32_t gPhraseAttempt = 0;
 constexpr uint32_t kErrorMs = 2000;
 constexpr uint32_t kDebounceMs = 40;
+// The fallback sentence is fetched at boot and kept in PSRAM: it has to play
+// exactly when the server cannot be reached.
+constexpr uint32_t kPhraseRetryMs = 5000;
+constexpr size_t kPhraseSeconds = 10;
 
 enum class State : uint8_t {
   kIdle,
@@ -168,6 +178,24 @@ void tick() {
 
   switch (gState) {
     case State::kIdle: {
+      if (!gPhraseReady && net::wifiConnected() &&
+          now - gPhraseAttempt > kPhraseRetryMs) {
+        gPhraseAttempt = now;
+        if (gPhrase == nullptr) {
+          gPhrase = static_cast<int16_t*>(heap_caps_malloc(
+              kPhraseSeconds * 22050 * sizeof(int16_t), MALLOC_CAP_SPIRAM));
+        }
+        if (gPhrase != nullptr &&
+            net::fetchPhrase("/phrase/offline", gPhrase,
+                             kPhraseSeconds * 22050, &gPhraseFrames,
+                             &gPhraseRate)) {
+          gPhraseReady = true;
+          Serial.printf("phrase ready: %u frames at %u Hz\n",
+                        static_cast<unsigned>(gPhraseFrames),
+                        static_cast<unsigned>(gPhraseRate));
+        }
+      }
+
       // A message from the phone waits here until nothing else is going on.
       char ident[48];
       if (bus::takeAnnounce(ident, sizeof(ident)) && net::startSay(ident)) {
@@ -238,6 +266,13 @@ void tick() {
           Serial.println("turn failed");
           net::endTurn();
           ui::setState(ui::State::kError);
+          if (gPhraseReady) {
+            audio_out::start(gPhrase, gPhraseFrames, gPhraseRate);
+          } else {
+            // No cached sentence: at least a sound, so the device is not mute.
+            audio_out::tone(240, 250, 0.22f);
+            audio_out::tone(180, 350, 0.22f);
+          }
           enter(State::kError, now);
         }
       }
@@ -295,7 +330,9 @@ void tick() {
     }
 
     case State::kError:
-      if (now - gStateSince >= kErrorMs) {
+      if (audio_out::busy()) {
+        audio_out::poll();
+      } else if (now - gStateSince >= kErrorMs) {
         toIdle(now);
       }
       break;

@@ -54,6 +54,11 @@ DEFAULT_VOICE = os.environ.get("COMPANION_VOICE", "seraphina")
 # cheap to undo from the environment.
 TTS_RATE = speech.TTS_RATE
 DEFAULT_TEXT = "Hallo! Ich bin dein Schreibtisch-Begleiter."
+# Loaded by the device at boot and played when the server cannot be reached.
+PHRASE_OFFLINE = (
+    "Ich komme gerade nicht an meinen Kopf heran. "
+    "Frag bitte Mama oder Papa."
+)
 TTS_TIMEOUT_S = 60
 SAMPLE_RATE = speech.SAMPLE_RATE
 # Spoken messages from the phone. Runtime data, not part of the repository.
@@ -367,7 +372,8 @@ async def run_turn(audio: bytes, voice: str, device: str,
         else:
             emotion, spoken = await speech.open_answer(
                 transcript, history_for(dev), prompting.system_prompt(dev),
-                dev, edge_voice, preset_pitch)
+                dev, edge_voice, preset_pitch,
+                max_tokens=speech.answer_tokens(transcript))
         t_llm = time.monotonic() - started
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -604,7 +610,20 @@ def say_pending(device: str = Query(default="")) -> Response:
         return Response(status_code=204)
     ident = waiting[0]
     drop_pending(ident)
-    return Response(content=(MEDIA / ident).read_bytes(), media_type="audio/wav")
+    path = MEDIA / ident
+
+    async def body():
+        """Yields the message in blocks, chunked like every other stream."""
+        with path.open("rb") as handle:
+            while True:
+                block = handle.read(8192)
+                if not block:
+                    break
+                yield block
+
+    # Must be chunked: the device decodes chunked bodies and would read a
+    # Content-Length response as audio garbage.
+    return StreamingResponse(body(), media_type="audio/wav")
 
 
 @app.get("/say/{ident}")
@@ -627,6 +646,37 @@ def say_audio(ident: str) -> StreamingResponse:
     if not path.exists():
         raise HTTPException(status_code=404, detail="unknown message")
     drop_pending(ident)
+
+    async def body():
+        """Yields the file in blocks."""
+        with path.open("rb") as handle:
+            while True:
+                block = handle.read(8192)
+                if not block:
+                    break
+                yield block
+
+    return StreamingResponse(body(), media_type="audio/wav")
+
+
+@app.get("/phrase/offline")
+def phrase_offline() -> StreamingResponse:
+    """Returns the sentence the device speaks when the server is gone.
+
+    Rendered once and kept on disk, because the device asks for it at boot and
+    plays it exactly when nothing else works.
+
+    Returns:
+        StreamingResponse: ``audio/wav``, chunked like every other stream.
+    """
+    path = MEDIA / "phrase-offline.wav"
+    if not path.exists():
+        MEDIA.mkdir(exist_ok=True)
+        edge_voice, preset_pitch = VOICES[DEFAULT_VOICE]
+        mp3 = MEDIA / "phrase-offline.mp3"
+        render_mp3(PHRASE_OFFLINE, edge_voice, preset_pitch, TTS_RATE, mp3)
+        mp3_to_wav(mp3, path)
+        mp3.unlink(missing_ok=True)
 
     async def body():
         """Yields the file in blocks."""

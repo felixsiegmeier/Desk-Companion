@@ -58,6 +58,22 @@ uint32_t replyRate();
  */
 const char* emotion();
 
+/**
+ * Downloads a short WAV into memory and closes the connection.
+ *
+ * Used for the fallback sentence that must play when the server is otherwise
+ * unreachable, so it is fetched while everything still works.
+ *
+ * @param path       Request path, e.g. "/phrase/offline".
+ * @param buffer     Destination for mono samples, in PSRAM.
+ * @param maxFrames  Capacity in frames.
+ * @param frames     Receives the number of frames stored.
+ * @param rate       Receives the sample rate from the WAV header.
+ * @return true when audio arrived.
+ */
+bool fetchPhrase(const char* path, int16_t* buffer, size_t maxFrames,
+                 size_t* frames, uint32_t* rate);
+
 /** Closes the connection. */
 void endTurn();
 

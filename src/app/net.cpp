@@ -349,6 +349,61 @@ bool startTurn(const int16_t* pcm, size_t count, uint32_t rate) {
   return true;
 }
 
+bool fetchPhrase(const char* path, int16_t* buffer, size_t maxFrames,
+                 size_t* frames, uint32_t* rate) {
+  *frames = 0;
+  if (!wifiConnected() && !connectWifi(millis())) {
+    return false;
+  }
+  endTurn();
+  if (!gClient.connect(kServerHost, kServerPort, kConnectTimeoutMs)) {
+    return false;
+  }
+  gClient.setTimeout(kIoTimeoutMs);
+
+  char request[160];
+  const int length = snprintf(request, sizeof(request),
+                              "GET %s HTTP/1.1\r\nHost: %s:%u\r\n"
+                              "Connection: close\r\n\r\n",
+                              path, kServerHost, kServerPort);
+  gClient.write(reinterpret_cast<const uint8_t*>(request), length);
+
+  delete gReader;
+  gReader = new ChunkedReader(gClient);
+  if (!readResponseHeaders()) {
+    endTurn();
+    return false;
+  }
+
+  uint8_t wav[44];
+  size_t headerBytes = 0;
+  while (headerBytes < sizeof(wav)) {
+    const int n = gReader->read(wav + headerBytes, sizeof(wav) - headerBytes);
+    if (n <= 0) {
+      break;
+    }
+    headerBytes += static_cast<size_t>(n);
+  }
+  if (headerBytes < sizeof(wav) || memcmp(wav, "RIFF", 4) != 0) {
+    endTurn();
+    return false;
+  }
+  memcpy(rate, wav + 24, 4);
+
+  size_t total = 0;
+  while (total < maxFrames) {
+    const int n = gReader->read(reinterpret_cast<uint8_t*>(buffer + total),
+                                (maxFrames - total) * sizeof(int16_t));
+    if (n <= 0) {
+      break;
+    }
+    total += static_cast<size_t>(n) / sizeof(int16_t);
+  }
+  endTurn();
+  *frames = total;
+  return total > 0;
+}
+
 bool startSay(const char* ident) {
   if (!wifiConnected() && !connectWifi(millis())) {
     return false;
