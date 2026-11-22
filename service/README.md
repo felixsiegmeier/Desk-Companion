@@ -15,6 +15,8 @@ turns.py          turn log; probes go to a separate file
 consolidate.py    nightly memory rewrite, systemd timer 03:30
 style.py          weekly tone notes, systemd timer Sunday 04:10
 probe_persona.py  fixed question set to check the persona wording
+analyse.py        review a stretch of conversations: failures, timings, tool
+                  calls, answers that claim something no tool confirmed
 prompts/          persona, child profiles, family, locked rules
 systemd/          unit and timer files
 ```
