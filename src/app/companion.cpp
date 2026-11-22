@@ -92,8 +92,8 @@ void stopCapture() {
   }
 }
 
-void startCapture(uint32_t guardMs = 600) {
-  audio_in::startCapture(guardMs);
+void startCapture(uint32_t guardMs = 600, bool strict = false) {
+  audio_in::startCapture(guardMs, strict);
   gCaptureRunning = true;
 }
 
@@ -218,7 +218,7 @@ void tick() {
         ui::setLevel(0.0f);
         // Keep the mic open for a moment: a child who answers "ja, gehört"
         // starts a normal turn, and that clears the waiting notice.
-        startCapture(350);
+        startCapture(350, true);  // strict after an announcement too
         gLatchStart = now;
         ui::setState(ui::State::kLatch);
         ui::setProgress(1.0f);
@@ -305,7 +305,7 @@ void tick() {
         // One second was too patient: a child answering straight away spoke
         // into the guard at 700-800 rms and was only heard two seconds later.
         // The amplifier is muted before this point, so 350 ms is enough.
-        startCapture(350);
+        startCapture(350, true);  // strict: do not hear the room
         gLatchStart = now;
         ui::setState(ui::State::kLatch);
         ui::setProgress(1.0f);

@@ -14,6 +14,10 @@ namespace {
 // a room with a fan must both work without touching constants.
 constexpr float kWakeFactor = 3.0f;
 constexpr float kWakeMargin = 120.0f;
+// After an answer the microphone listens into the room; a distant conversation
+// must not start a turn. A child at the desk is far above this.
+constexpr float kStrictWakeFactor = 5.0f;
+constexpr float kStrictWakeMargin = 250.0f;
 constexpr float kStopFactor = 1.8f;
 constexpr float kStopMargin = 45.0f;
 constexpr float kFloorMinimum = 18.0f;
@@ -31,6 +35,7 @@ uint16_t gVoiced = 0;
 float gFloor = 22.0f;
 uint32_t gFrames = 0;
 float gLevel = 0.0f;
+bool gStrict = false;
 float gLastRms = 0.0f;
 bool gTriggered = false;
 bool gCalibratedOnce = false;
@@ -89,8 +94,10 @@ float windowMean() {
 }
 
 float wakeThreshold() {
-  const float relative = gFloor * kWakeFactor;
-  const float additive = gFloor + kWakeMargin;
+  const float factor = gStrict ? kStrictWakeFactor : kWakeFactor;
+  const float margin = gStrict ? kStrictWakeMargin : kWakeMargin;
+  const float relative = gFloor * factor;
+  const float additive = gFloor + margin;
   return relative > additive ? relative : additive;
 }
 
@@ -150,8 +157,9 @@ bool begin() {
   return i2s_channel_init_std_mode(gRx, &cfg) == ESP_OK;
 }
 
-void startCapture(uint32_t guardMs) {
+void startCapture(uint32_t guardMs, bool strict) {
   gGuardMs = guardMs;
+  gStrict = strict;
   gPos = 0;
   gSpeechStart = 0;
   gAbove = 0;

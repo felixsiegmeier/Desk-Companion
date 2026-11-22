@@ -37,8 +37,11 @@ bool begin();
  * Args:
  *   guardMs: milliseconds at the start during which the VAD stays blind. The
  *     amplifier needs longer to stop ringing than the microphone when idle.
+ *   strict: raise the start threshold, for captures that run after an answer.
+ *     A child at the desk speaks far louder than a conversation two metres
+ *     away, and the latch should not pick up the room.
  */
-void startCapture(uint32_t guardMs = 600);
+void startCapture(uint32_t guardMs = 600, bool strict = false);
 
 /** Reads one 20 ms frame and advances the VAD.
  *
