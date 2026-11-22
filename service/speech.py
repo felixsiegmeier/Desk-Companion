@@ -28,8 +28,11 @@ from typing import AsyncIterator
 
 import edge_tts
 
+import home
+import knowledge
 import llm
 import mqtt
+import weather
 import timers
 import turns
 
@@ -106,6 +109,70 @@ TOOLS = [{
                 },
             },
             "required": ["seconds", "text"],
+        },
+    },
+}, {
+    "type": "function",
+    "function": {
+        "name": "get_weather",
+        "description": (
+            "Sagt das Wetter am Wohnort. Nur benutzen, wenn das Kind nach "
+            "Wetter, Regen, Schnee oder Temperatur draussen fragt."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "when": {
+                    "type": "string",
+                    "enum": ["heute", "morgen"],
+                    "description": "Tag der Vorhersage",
+                },
+            },
+            "required": ["when"],
+        },
+    },
+}, {
+    "type": "function",
+    "function": {
+        "name": "look_up",
+        "description": (
+            "Schlaegt ein Thema in einem Lexikon nach. Nur fuer Sachfragen "
+            "ueber die Welt ('was ist ein Vulkan', 'wer war Einstein'). Nicht "
+            "fuer Fragen ueber die Familie und nicht fuer das Wetter."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "topic": {
+                    "type": "string",
+                    "description": (
+                        "Ein Stichwort wie in einem Lexikon: 'Vulkan', "
+                        "'Juri Gagarin', 'Regenbogen'. Keine ganze Frage und "
+                        "keine Aufzaehlung von Begriffen."
+                    ),
+                },
+            },
+            "required": ["topic"],
+        },
+    },
+}, {
+    "type": "function",
+    "function": {
+        "name": "room_climate",
+        "description": (
+            "Nennt Temperatur und Luftfeuchte eines Zimmers. Der Sensor meldet "
+            "nur alle halbe Stunde, deshalb kann der Wert alt sein. Nur "
+            "benutzen, wenn das Kind nach Waerme, Kaelte oder dem Zimmer fragt."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "room": {
+                    "type": "string",
+                    "description": "Zimmer, zum Beispiel Kinderzimmer",
+                },
+            },
+            "required": ["room"],
         },
     },
 }]
@@ -275,6 +342,15 @@ async def execute(call: dict, device: str) -> str:
         return "Fehler: die Argumente waren kein gueltiges JSON."
 
     name = call.get("name", "")
+    if name == "get_weather":
+        return await weather.report(str(arguments.get("when", "heute")))
+
+    if name == "look_up":
+        return await knowledge.look_up(str(arguments.get("topic", "")))
+
+    if name == "room_climate":
+        return home.climate(str(arguments.get("room", "")))
+
     if name == "set_timer":
         timer = timers.add(device, str(arguments.get("text", "")),
                            int(arguments.get("seconds", 60)))

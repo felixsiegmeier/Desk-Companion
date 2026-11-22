@@ -22,6 +22,7 @@ from fastapi.responses import HTMLResponse, Response, StreamingResponse
 
 import conv
 import llm
+import home
 import json
 
 import mqtt
@@ -72,9 +73,10 @@ app = FastAPI(title="Desk Companion", version="0.2.0")
 
 
 @app.on_event("startup")
-async def start_timers() -> None:
-    """Starts the background timer check."""
+async def start_background() -> None:
+    """Starts the timer check and the home sensor listener."""
     timers.start(announce_text)
+    home.start()
 
 stt.load_env()
 

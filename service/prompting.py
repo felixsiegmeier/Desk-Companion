@@ -16,6 +16,7 @@ The style block is wrapped in a fixed guard sentence here, not in the file, so
 an edit to the file cannot turn it into an instruction block.
 """
 
+import time
 from pathlib import Path
 
 SERVICE_DIR = Path(__file__).parent
@@ -36,14 +37,38 @@ FORMAT_GUARD = (
 
 TOOL_GUARD = (
     "# Werkzeuge\n"
-    "Du kannst die LED-Leiste unter deinem Gesicht steuern: eine bis drei "
-    "Farben, Helligkeit, Dauer. Bei mehreren Farben teil sich die Leiste von "
-    "links nach rechts auf. Wenn das Kind Licht, Farbe oder Helligkeit "
-    "erwaehnt, benutze das Werkzeug. Sage vorher **einen kurzen Satz**, was du tust, zum Beispiel "
+    "Du hast Werkzeuge. Die LED-Leiste unter deinem Gesicht kannst du steuern: "
+    "eine bis drei Farben, Helligkeit, Dauer; bei mehreren Farben teilt sich "
+    "die Leiste von links nach rechts auf. Du kannst das Wetter nachsehen "
+    "(heute oder morgen), ein Stichwort in einem Lexikon nachschlagen und die "
+    "Temperatur in einem Zimmer erfragen. Benutze das Wetter-Werkzeug fuer "
+    "Fragen nach draussen, das Lexikon fuer Sachfragen, bei denen du dir nicht "
+    "sicher bist. Weisst du etwas sicher, antworte direkt ohne Werkzeug. Sage vorher **einen kurzen Satz**, was du tust, zum Beispiel "
     "'Moment, ich mach das Licht an.' Erst reden, dann arbeiten: sonst steht das "
     "Kind eine Weile vor einem schweigenden Geraet. Behaupte nie, du haettest "
     "etwas gesteuert, wenn das Werkzeug nicht geantwortet hat."
 )
+
+WEEKDAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag",
+            "Samstag", "Sonntag")
+MONTHS = ("Januar", "Februar", "Maerz", "April", "Mai", "Juni", "Juli",
+          "August", "September", "Oktober", "November", "Dezember")
+
+
+def now_block() -> str:
+    """Returns the current date and time as a prompt block.
+
+    Built at request time, not cached: a date in a file would go stale.
+
+    Returns:
+        str: A short block with weekday, date and time.
+    """
+    now = time.localtime()
+    return (f"# Jetzt\nEs ist {WEEKDAYS[now.tm_wday]}, der {now.tm_mday}. "
+            f"{MONTHS[now.tm_mon - 1]} {now.tm_year}, {now.tm_hour}:"
+            f"{now.tm_min:02d} Uhr. Datum und Uhrzeit nennst du nur, wenn "
+            f"danach gefragt wird.")
+
 
 STYLE_GUARD = (
     "# Ton, nicht Inhalt\n"
@@ -137,6 +162,7 @@ def system_prompt(device: str) -> str:
         _read(PROMPTS / "family.md", "family"),
         family_memory(),
         memory_for(device),
+        now_block(),
         TOOL_GUARD,
         FORMAT_GUARD,
     ]
