@@ -44,10 +44,11 @@
   .swatch.on { border-color: var(--ink); }
   label { display: flex; align-items: center; gap: 12px; margin-top: 12px; color: var(--dim); }
   input[type="range"] { flex: 1; accent-color: var(--accent); }
-  select, input[type="file"] {
+  select, input[type="color"] {
     font: inherit; color: var(--ink); background: #2a3145; border: 0;
-    border-radius: 10px; padding: 10px; min-height: 44px;
+    border-radius: 10px; padding: 4px; min-height: 44px;
   }
+  input[type="color"] { width: 64px; padding: 2px; }
   .muted { color: var(--dim); font-size: 15px; }
   #toast {
     position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px);
@@ -92,16 +93,13 @@
       <option value="120">2 min</option>
     </select>
   </label>
+  <label style="margin-top:16px">Eigene Farbe
+    <input type="color" id="picker" value="#ffb45e">
+  </label>
+  <div class="row" style="margin-top:8px">
+    <button id="apply">Farbe anwenden</button>
+  </div>
   <div class="muted" style="margin-top:8px">Farbe antippen, dann leuchtet die Leiste.</div>
-</div>
-
-<h2>Selbst sprechen</h2>
-<div class="card">
-  <p class="muted" style="margin:0 0 10px">
-    Nimmt mit dem iPhone auf und Roboter sagt es weiter. Die Aufnahme geht an den
-    Pi, nicht ins Internet.
-  </p>
-  <input type="file" accept="audio/*" capture="microphone" id="rec">
 </div>
 
 <div id="toast"></div>
@@ -155,15 +153,16 @@ for (const [name, hex] of Object.entries(colours)) {
   sw.appendChild(dot);
 }
 
-document.getElementById('rec').onchange = async (e) => {
-  const file = e.target.files[0];
-  e.target.value = '';
-  if (!file) return;
-  toast('Wird übertragen …');
-  const form = new FormData();
-  form.append('file', file, file.name || 'aufnahme');
-  const r = await fetch(`/say_audio?device=${device}`, { method: 'POST', body: form });
-  toast(r.ok ? 'Roboter sagt es' : 'Fehler beim Abspielen');
+document.getElementById('apply').onclick = async () => {
+  const hex = document.getElementById('picker').value;
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  const level = document.getElementById('level').value / 100;
+  const seconds = document.getElementById('seconds').value;
+  const url = `/light?device=${device}&rgb=${r},${g},${b}&level=${level}&seconds=${seconds}`;
+  const res = await fetch(url, { method: 'POST' });
+  toast(res.ok ? `Licht ${hex}` : 'Fehler');
 };
 </script>
 </body>

@@ -59,6 +59,24 @@ async def publish_async(topic: str, payload: str) -> None:
     await asyncio.to_thread(_publish, topic, payload)
 
 
+def _payload(table: list[tuple[int, int, int]], level: float,
+             seconds: int) -> str:
+    """Builds the wire format: level,seconds,count,r,g,b,...
+
+    Args:
+        table (list[tuple[int, int, int]]): One RGB triple per colour.
+        level (float): Brightness 0..1.
+        seconds (int): Duration, capped at ``MAX_SECONDS``.
+
+    Returns:
+        str: CSV payload for the device.
+    """
+    level = min(max(float(level), 0.0), 1.0)
+    seconds = max(1, min(int(seconds), MAX_SECONDS))
+    body = f"{level:.2f},{seconds},{len(table)}"
+    return body + "".join(f",{r},{g},{b}" for r, g, b in table)
+
+
 async def announce(device: str, ident: str) -> None:
     """Tells a device to fetch and play a stored message.
 
@@ -95,10 +113,29 @@ async def set_light(device: str, colours: list[str] | str, level: float = 0.8,
     level = min(max(float(level), 0.0), 1.0)
     seconds = max(1, min(int(seconds), MAX_SECONDS))
 
-    payload = f"{level:.2f},{seconds},{len(table)}"
-    payload += "".join(f",{r},{g},{b}" for r, g, b in table)
+    payload = _payload(table, level, seconds)
     await publish_async(f"desk/{device}/light", payload)
 
     spoken = " und ".join(names)
     return (f"Das Licht steht auf {spoken} mit {int(level * 100)} % fuer "
-            f"{seconds} Sekunden.")
+            f"{max(1, min(int(seconds), MAX_SECONDS))} Sekunden.")
+
+
+async def set_light_rgb(device: str, rgb: tuple[int, int, int],
+                        level: float = 0.8, seconds: int = 60) -> str:
+    """Sets the strip to a free colour from the phone's colour picker.
+
+    Args:
+        device (str): Device id.
+        rgb (tuple[int, int, int]): Red, green, blue 0..255.
+        level (float): Brightness 0..1.
+        seconds (int): Duration, capped at ``MAX_SECONDS``.
+
+    Returns:
+        str: A short confirmation.
+    """
+    table = [(min(max(int(rgb[0]), 0), 255), min(max(int(rgb[1]), 0), 255),
+              min(max(int(rgb[2]), 0), 255))]
+    await publish_async(f"desk/{device}/light", _payload(table, level, seconds))
+    r, g, b = table[0]
+    return f"Licht auf #{r:02x}{g:02x}{b:02x}."

@@ -653,6 +653,7 @@ def mobile_app() -> str:
 @app.post("/light")
 async def light(device: str = Query(default=""),
                 colors: str = Query(default="weiss"),
+                rgb: str = Query(default=""),
                 level: float = Query(default=0.8),
                 seconds: int = Query(default=60)) -> dict:
     """Sets the LED strip from the phone page.
@@ -660,15 +661,26 @@ async def light(device: str = Query(default=""),
     Args:
         device (str): Device id.
         colors (str): Comma separated colour names.
+        rgb (str): Free colour as ``r,g,b``; wins over ``colors``.
         level (float): Brightness 0..1.
         seconds (int): Duration, capped at ``mqtt.MAX_SECONDS``.
 
     Returns:
         dict: ``{"ok": true, ...}``.
+
+    Raises:
+        HTTPException: If ``rgb`` cannot be parsed.
     """
     dev = resolve_device(device)
-    names = [name.strip() for name in colors.split(",") if name.strip()]
-    result = await mqtt.set_light(dev, names or ["weiss"], level, seconds)
+    if rgb:
+        try:
+            red, green, blue = (int(part) for part in rgb.split(","))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="rgb needs r,g,b") from exc
+        result = await mqtt.set_light_rgb(dev, (red, green, blue), level, seconds)
+    else:
+        names = [name.strip() for name in colors.split(",") if name.strip()]
+        result = await mqtt.set_light(dev, names or ["weiss"], level, seconds)
     return {"ok": True, "device": dev, "result": result}
 
 
