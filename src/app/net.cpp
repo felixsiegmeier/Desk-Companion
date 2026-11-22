@@ -29,6 +29,7 @@ uint32_t gAttemptStart = 0;
 bool gConnecting = false;
 uint32_t gReplyRate = 22050;
 bool gStreaming = false;
+bool gAborted = false;
 char gEmotion[16] = {};
 
 /** Writes a small WAV header with the real payload length. */
@@ -136,6 +137,7 @@ bool readResponseHeaders() {
       // a pending message after boot. Not an error.
       if (memcmp(buf, "HTTP/1.1 204", 12) == 0 ||
           memcmp(buf, "HTTP/1.0 204", 12) == 0) {
+        gAborted = true;
         return false;
       }
       if (memcmp(buf, "HTTP/1.1 200", 12) != 0 &&
@@ -289,6 +291,7 @@ bool wifiConnected() { return WiFi.status() == WL_CONNECTED; }
 void maintain(uint32_t now) { connectWifi(now); }
 
 bool startTurn(const int16_t* pcm, size_t count, uint32_t rate) {
+  gAborted = false;
   if (!wifiConnected()) {
     const uint32_t deadline = millis() + kWaitWifiMs;
     Serial.println("http: waiting for wifi");
@@ -462,6 +465,8 @@ bool readAudio(int16_t* buffer, size_t maxFrames, size_t* frames) {
 uint32_t replyRate() { return gReplyRate; }
 
 const char* emotion() { return gEmotion; }
+
+bool aborted() { return gAborted; }
 
 void endTurn() {
   gStreaming = false;

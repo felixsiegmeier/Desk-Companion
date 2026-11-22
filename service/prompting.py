@@ -32,7 +32,10 @@ FORMAT_GUARD = (
     "eckigen Klammern: [neutral], [freude], [neugierig], [ueberrascht], "
     "[nachdenklich], [traurig] oder [frech]. Danach kommt die Antwort, ohne "
     "weitere Klammern. Die Zeile sieht niemand, sie steuert nur dein Gesicht. "
-    "Eine Stimmung pro Antwort."
+    "Eine Stimmung pro Antwort.\n"
+    "Wenn das Gesagte offensichtlich nicht an dich gerichtet war — jemand "
+    "spricht mit jemand anderem, denkt laut, sagt nur 'hm' oder 'ach so' — "
+    "antworte ausschliesslich mit [ABBRUCH] und sonst nichts."
 )
 
 TOOL_GUARD = (

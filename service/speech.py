@@ -226,6 +226,8 @@ TOOLS = [{
     },
 }]
 
+ABORT_TAG = "abbruch"
+
 SENTENCE_END = ".!?…"
 MIN_SENTENCE = 28   # below this, merge with the next sentence
 MAX_SENTENCE = 220  # no punctuation for this long: cut at a comma or space
@@ -387,6 +389,10 @@ def split_tag(text: str) -> tuple[str, str]:
     return "neutral", strip_tags(text)
 
 
+class Aborted(Exception):
+    """Raised when the model decided the speech was not for it."""
+
+
 async def read_tag(deltas) -> tuple[str, str]:
     """Reads the emotion tag from the start of a streamed answer.
 
@@ -406,6 +412,8 @@ async def read_tag(deltas) -> tuple[str, str]:
             if "]" in stripped:
                 tag, _, rest = stripped.partition("]")
                 name = tag[1:].strip().lower()
+                if name == ABORT_TAG:
+                    raise Aborted()
                 if name not in EMOTIONS:
                     print(f"speech: unknown emotion '{name}'", flush=True)
                 return (name if name in EMOTIONS else "neutral"), rest.strip()

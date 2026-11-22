@@ -413,10 +413,16 @@ async def run_turn(audio: bytes, voice: str, device: str,
                 system += (f"\n\n# Wartende Meldungen\n{lines}\n"
                            "Sage dem Kind am Ende der Antwort kurz, dass das "
                            "noch offen war.")
-            emotion, spoken = await speech.open_answer(
-                transcript, history_for(dev), system,
-                dev, edge_voice, preset_pitch,
-                max_tokens=speech.answer_tokens(transcript))
+            try:
+                emotion, spoken = await speech.open_answer(
+                    transcript, history_for(dev), system,
+                    dev, edge_voice, preset_pitch,
+                    max_tokens=speech.answer_tokens(transcript))
+            except speech.Aborted:
+                # Not addressed to the robot: stay silent, keep the session and
+                # the waiting notices as they are.
+                print(f"turn[{dev}]: abgebrochen | {transcript!r}", flush=True)
+                return Response(status_code=204)
         t_llm = time.monotonic() - started
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=str(exc)) from exc

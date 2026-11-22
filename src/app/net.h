@@ -74,6 +74,14 @@ const char* emotion();
 bool fetchPhrase(const char* path, int16_t* buffer, size_t maxFrames,
                  size_t* frames, uint32_t* rate);
 
+/**
+ * Tells whether the last turn was declined by the model.
+ *
+ * The service answers 204 when it decided the speech was not addressed to the
+ * robot; the device then stays silent instead of showing an error.
+ */
+bool aborted();
+
 /** Closes the connection. */
 void endTurn();
 

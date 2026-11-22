@@ -268,6 +268,11 @@ void tick() {
           ui::setEmotion(ui::emotionFromName(net::emotion()));
           ui::setState(ui::State::kSpeaking);
           enter(State::kSpeaking, now);
+        } else if (net::aborted()) {
+          // Not addressed to the robot: say nothing, show nothing.
+          Serial.println("turn declined by the model");
+          net::endTurn();
+          toIdle(now);
         } else {
           Serial.println("turn failed");
           net::endTurn();
