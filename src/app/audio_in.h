@@ -54,6 +54,9 @@ const int16_t* samples();
 /** Returns how many samples `samples()` holds. */
 size_t sampleCount();
 
+/** Returns how many samples were recorded since startCapture(). */
+size_t totalSamples();
+
 /** Returns the mean level of the last frame, 0..1, for the UI. */
 float level();
 

@@ -170,14 +170,15 @@ void tick() {
       if (result == audio_in::Result::kDone ||
           result == audio_in::Result::kOverflow) {
         stopCapture();
-        const uint32_t elapsed = now - gStateSince;
         const size_t captured = audio_in::sampleCount();
-        const uint32_t rate =
-            elapsed > 0 ? static_cast<uint32_t>(captured * 1000.0 / elapsed) : 0;
-        Serial.printf("captured %u samples in %lu ms -> %u Hz\n",
+        const size_t total = audio_in::totalSamples();
+        // A follow-up reuses the capture that the latch already ran, so the
+        // buffer starts before this state did. Print both lengths, never a
+        // rate computed from the state timer.
+        Serial.printf("captured %u samples (%.0f ms of audio), %u left behind\n",
                       static_cast<unsigned>(captured),
-                      static_cast<unsigned long>(elapsed),
-                      static_cast<unsigned>(rate));
+                      total * 1000.0 / audio_in::kSampleRate,
+                      static_cast<unsigned>(total - captured));
         ui::setState(ui::State::kThinking);
         enter(State::kThinking, now);
       } else if (result == audio_in::Result::kTooShort) {
@@ -235,8 +236,11 @@ void tick() {
 
       audio_in::poll();
       if (elapsed < 1500) {
-        Serial.printf("  latch %4lu ms rms %5.0f\n",
-                      static_cast<unsigned long>(elapsed), audio_in::lastRms());
+        if (elapsed % 250 < 20) {
+          Serial.printf("  latch %4lu ms rms %5.0f\n",
+                        static_cast<unsigned long>(elapsed),
+                        audio_in::lastRms());
+        }
       } else if (elapsed % 500 < 20) {
         Serial.printf("latch %lu ms: floor %.0f rms %.0f\n",
                       static_cast<unsigned long>(elapsed), audio_in::noiseFloor(),

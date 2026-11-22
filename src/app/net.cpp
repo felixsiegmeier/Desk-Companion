@@ -11,7 +11,11 @@ namespace {
 constexpr uint32_t kWifiTimeoutMs = 20000;
 constexpr uint32_t kReconnectIntervalMs = 5000;
 constexpr uint16_t kConnectTimeoutMs = 8000;
+// Between two audio blocks five seconds is plenty and catches a dead stream.
 constexpr uint32_t kIoTimeoutMs = 5000;
+// Before the first byte the server is still doing STT and the LLM. A slow
+// speech service answered in 25 s; five seconds dropped the whole turn.
+constexpr uint32_t kHeaderTimeoutMs = 30000;
 constexpr size_t kSendChunkBytes = 4096;
 
 WiFiClient gClient;
@@ -74,6 +78,9 @@ bool connectWifi(uint32_t now) {
   gWifi = false;
   Serial.printf("wifi: connecting to %s\n", kWifiSsid);
   WiFi.mode(WIFI_STA);
+  // Modem sleep made the link answer in 12 to 122 ms with heavy jitter, which
+  // stalls the streamed reply; without it the same ping is a few milliseconds.
+  WiFi.setSleep(false);
   WiFi.begin(kWifiSsid, kWifiPassword);
   return false;
 }
@@ -82,7 +89,7 @@ bool connectWifi(uint32_t now) {
 bool readResponseHeaders() {
   uint8_t buf[512];
   size_t len = 0;
-  const uint32_t deadline = millis() + kIoTimeoutMs;
+  const uint32_t deadline = millis() + kHeaderTimeoutMs;
   while (millis() < deadline && len < sizeof(buf) - 1) {
     if (!gClient.available()) {
       delay(2);

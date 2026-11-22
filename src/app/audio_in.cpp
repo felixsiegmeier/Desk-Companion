@@ -269,6 +269,8 @@ const int16_t* samples() { return gBuffer + gSpeechStart; }
 
 size_t sampleCount() { return gPos > gSpeechStart ? gPos - gSpeechStart : 0; }
 
+size_t totalSamples() { return gPos; }
+
 float level() { return gLevel; }
 
 bool triggered() { return gTriggered; }
