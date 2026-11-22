@@ -88,6 +88,7 @@ async def stream_messages(
     temperature: float = 0.75,
     tools: list | None = None,
     ledger: dict | None = None,
+    force_tool: bool = False,
 ):
     """Streams a prepared conversation and collects tool calls.
 
@@ -101,6 +102,7 @@ async def stream_messages(
         temperature (float): Sampling temperature.
         tools (list | None): Tool definitions in OpenAI format.
         ledger (dict | None): Receives ``{"calls": [...]}`` after the stream.
+        force_tool (bool): Require a tool call; the model may not answer in prose.
 
     Yields:
         str: Text pieces as the model produces them.
@@ -112,6 +114,8 @@ async def stream_messages(
     body["stream"] = True
     if tools:
         body["tools"] = tools
+        if force_tool:
+            body["tool_choice"] = "required"
 
     calls: dict[int, dict] = {}
     async with httpx.AsyncClient(timeout=60.0) as client:

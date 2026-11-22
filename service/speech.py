@@ -325,6 +325,30 @@ _DEFAULT_PAUSE_MS = 300
 _TAG = re.compile(r"\[[^\]]{1,24}\]")
 
 
+# A child giving an order, not asking a question. Only these turns force a tool
+# call; everything else stays a conversation.
+ORDER_HINTS = (
+    "mach ", "machst ", "schalte", "schalt ", "dreh ", "drehe", "dimme",
+    "loesche", "lösche", "erinnere", "wecker", "timer", "stell ",
+)
+
+
+def wants_tool(question: str) -> bool:
+    """Tells whether a turn is an order that needs a tool.
+
+    The model sometimes answers "done" in prose without calling anything. For
+    orders that is a lie the child notices, so the call is enforced.
+
+    Args:
+        question (str): What the child said.
+
+    Returns:
+        bool: True when a tool call should be required.
+    """
+    lowered = " " + question.lower().strip() + " "
+    return any(hint in lowered for hint in ORDER_HINTS)
+
+
 def answer_tokens(question: str) -> int:
     """Picks the answer length for a question.
 
@@ -829,6 +853,7 @@ async def open_answer(user_text: str, history: list[dict], system: str,
 
     ledger: dict = {"calls": []}
     deltas = llm.stream_messages(messages, max_tokens=max_tokens, tools=TOOLS,
-                                 ledger=ledger)
+                                 ledger=ledger,
+                                 force_tool=wants_tool(user_text))
     emotion, prefix = await read_tag(deltas)
     return emotion, Spoken(prefix, deltas, ledger, messages, device, voice, pitch)
