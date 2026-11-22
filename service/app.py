@@ -97,8 +97,6 @@ async def timer_fired(device: str, text: str) -> None:
         text (str): What the timer was set for.
     """
     await announce_text(device, text)
-    waiting = notices.add(device, text)
-    await mqtt.notice(device, waiting)
 
 
 async def clear_timer_ring(device: str) -> None:
@@ -406,7 +404,9 @@ async def run_turn(audio: bytes, voice: str, device: str,
                                   edge_voice, preset_pitch)
         else:
             system = prompting.system_prompt(dev)
-            pending = notices.peek(dev)
+            # A notice younger than this was just spoken; repeating it in the
+            # same answer is noise.
+            pending = notices.peek(dev, min_age_s=25)
             if pending:
                 lines = "; ".join(f"{item['ts']} Uhr: {item['text']}"
                                   for item in pending)
@@ -559,6 +559,9 @@ async def announce_text(dev: str, text: str, voice: str = "") -> str:
     mp3.unlink(missing_ok=True)
     add_pending(dev, ident)
     await mqtt.announce(dev, ident)
+    # Whoever is not at the desk misses it; the notice is what they can ask for.
+    waiting = notices.add(dev, text)
+    await mqtt.notice(dev, waiting)
     print(f"say[{dev}]: -> {ident}", flush=True)
     return ident
 

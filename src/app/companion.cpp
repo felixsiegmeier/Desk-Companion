@@ -216,7 +216,13 @@ void tick() {
         net::endTurn();
         audio_out::streamEnd();
         ui::setLevel(0.0f);
-        toIdle(now);
+        // Keep the mic open for a moment: a child who answers "ja, gehört"
+        // starts a normal turn, and that clears the waiting notice.
+        startCapture(350);
+        gLatchStart = now;
+        ui::setState(ui::State::kLatch);
+        ui::setProgress(1.0f);
+        enter(State::kLatch, now);
       }
       break;
     }

@@ -187,7 +187,9 @@ TOOLS = [{
             "'Esstischlampe', 'Ledstreifen', 'Schranklicht Kueche', "
             "'Schranklicht Schlafzimmer'. 'Kueche' schaltet Deckenlampe, "
             "LED-Streifen und Schranklicht zusammen. Kinderzimmer hat kein "
-            "erreichbares Licht. Immer nur auf ausdruecklichen Wunsch benutzen."
+            "erreichbares Licht. Dimmen: 'heller' oder 'voll' heisst "
+            "brightness 100, 'dunkler' 20 bis 30; ohne brightness bleibt die "
+            "bisherige Helligkeit. Immer nur auf ausdruecklichen Wunsch benutzen."
         ),
         "parameters": {
             "type": "object",

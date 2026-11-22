@@ -45,6 +45,51 @@ def key() -> str:
     return os.environ.get("HUE_KEY", KEY)
 
 
+async def group_brightness(name: str) -> int | None:
+    """Reads back the brightness of a room.
+
+    Args:
+        name (str): Group name, matched by substring.
+
+    Returns:
+        int | None: Raw ``bri`` 1..254, or None when unknown.
+    """
+    token = key()
+    if not token:
+        return None
+    try:
+        available = await groups()
+    except RuntimeError:
+        return None
+    wanted = normalise(name)
+    for group, info in available.items():
+        if wanted in normalise(group) or normalise(group) in wanted:
+            async with httpx.AsyncClient(verify=VERIFY, timeout=10.0) as client:
+                response = await client.get(f"{BASE}/{token}/groups/{info['id']}")
+            if response.status_code != 200:
+                return None
+            return (response.json().get("action") or {}).get("bri")
+    return None
+
+
+def _spoken_state(name: str, on: bool, bri: int | None) -> str:
+    """Formats what the bridge reports after a command.
+
+    Args:
+        name (str): Room or lamp.
+        on (bool): Whether it should be on.
+        bri (int | None): Brightness the bridge reports, 1..254.
+
+    Returns:
+        str: Sentence for the model, with the real brightness if it is known.
+    """
+    if not on:
+        return f"{name}: aus."
+    if bri is None:
+        return f"{name}: an."
+    return f"{name}: an, {round((bri or 0) * 100 / 254)} Prozent."
+
+
 def _percent_to_bri(percent: int) -> int:
     """Maps 1..100 percent to the bridge's 1..254.
 
@@ -194,7 +239,11 @@ async def set_group(name: str, on: bool, brightness: int | None = None,
 
     async with httpx.AsyncClient(verify=VERIFY, timeout=10.0) as client:
         await client.put(f"{BASE}/{token}/groups/{info['id']}/action", json=body)
-    return f"{group_name}: {'an' if on else 'aus'}."
+        # Read back: the bridge keeps the old brightness when it is not part of
+        # the command, and a wrong "brighter!" would otherwise go unnoticed.
+        after = await client.get(f"{BASE}/{token}/groups/{info['id']}")
+    state = (after.json() if after.status_code == 200 else {}).get("action", {})
+    return _spoken_state(group_name, on, state.get("bri"))
 
 
 async def set_light(name: str, on: bool, brightness: int | None = None,
@@ -240,4 +289,6 @@ async def set_light(name: str, on: bool, brightness: int | None = None,
 
     async with httpx.AsyncClient(verify=VERIFY, timeout=10.0) as client:
         await client.put(f"{BASE}/{token}/lights/{info['id']}/state", json=body)
-    return f"{light_name} ist {'an' if on else 'aus'}."
+        after = await client.get(f"{BASE}/{token}/lights/{info['id']}")
+    state = (after.json() if after.status_code == 200 else {}).get("state", {})
+    return _spoken_state(light_name, on, state.get("bri"))

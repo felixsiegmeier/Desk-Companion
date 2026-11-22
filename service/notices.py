@@ -47,7 +47,8 @@ def add(device: str, text: str) -> int:
     """
     data = _read()
     entries = data.setdefault(device, [])
-    entries.append({"text": text.strip(), "ts": time.strftime("%H:%M")})
+    entries.append({"text": text.strip(), "ts": time.strftime("%H:%M"),
+                    "at": time.time()})
     data[device] = entries[-MAX_KEPT:]
     _write(data)
     return len(data[device])
@@ -65,16 +66,20 @@ def count(device: str) -> int:
     return len(_read().get(device, []))
 
 
-def peek(device: str) -> list[dict]:
+def peek(device: str, min_age_s: float = 0.0) -> list[dict]:
     """Returns the waiting notices without clearing them.
 
     Args:
         device (str): Device id.
+        min_age_s (float): Skip notices younger than this. A message spoken a
+            second ago is not "offen" and should not be repeated.
 
     Returns:
         list[dict]: Notices with text and time.
     """
-    return list(_read().get(device, []))
+    now = time.time()
+    return [item for item in _read().get(device, [])
+            if now - item.get("at", 0) >= min_age_s]
 
 
 def take(device: str) -> list[dict]:

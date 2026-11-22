@@ -220,6 +220,12 @@ async def switch_light(name: str, on: bool,
     detail = ""
     if on and brightness is not None:
         detail = f", auf {brightness} Prozent"
+    elif on and "hue_group" in target:
+        # No brightness asked for: report what the bridge actually did, so the
+        # robot cannot claim a change that kept the old dimming.
+        raw = await hue.group_brightness(target["hue_group"])
+        if raw is not None:
+            detail = f", {round(raw * 100 / 254)} Prozent"
     head = f"{label}: {state}{detail}."
     if notes:
         return head + " " + "; ".join(notes) + "."
