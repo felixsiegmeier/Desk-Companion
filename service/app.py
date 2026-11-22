@@ -86,12 +86,10 @@ async def start_background() -> None:
             left = max(0, int(timer["due"] - time.time()))
             if 0 < left <= 6 * 3600:
                 asyncio.create_task(mqtt.timer(device, left, timer["seconds"]))
-        waiting = notices.count(device)
-        if waiting:
-            asyncio.create_task(mqtt.notice(device, waiting))
-        soon = reminders.soon_count(device)
-        if soon:
-            asyncio.create_task(mqtt.reminders_soon(device, soon))
+        # Publish both counters even when they are zero: a badge left over from
+        # before a restart would otherwise stay lit forever.
+        asyncio.create_task(mqtt.notice(device, notices.count(device)))
+        asyncio.create_task(mqtt.reminders_soon(device, reminders.soon_count(device)))
 
 
 async def publish_soon(device: str, count: int) -> None:

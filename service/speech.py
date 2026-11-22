@@ -168,7 +168,8 @@ TOOLS = [{
         "description": (
             "Loescht eine Erinnerung, zum Beispiel 'die um acht' oder 'das "
             "Fruehstueck'. Ohne Angabe werden alle geloescht. Wenn das Kind "
-            "loeschen sagt, loesche direkt; liste nicht erst auf."
+            "loeschen sagt, loesche direkt: rufe das Werkzeug auf und liste "
+            "nicht erst auf."
         ),
         "parameters": {
             "type": "object",
