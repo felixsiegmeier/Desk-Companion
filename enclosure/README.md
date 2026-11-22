@@ -29,8 +29,16 @@ uv pip install --python ../.venv/bin/python -r requirements.txt
 `export/preview/*.png`. `--no-stl` stops after the checks, `--no-preview` skips
 the images.
 
-For the interactive viewer, start "OCP CAD Viewer: Start" in VS Code and call
-`show(part)` in a Python session; `ocp_vscode` is installed and wired up.
+For the interactive viewer, start "OCP CAD Viewer: Start" in VS Code, then
+
+```sh
+../.venv/bin/python show.py all        # assembled, mint / cream / coral
+../.venv/bin/python show.py body_a     # one part
+```
+
+The viewer has no file dialog: it displays whatever a Python process sends with
+`show()`. `show.py` is that entry point; the geometry itself is generated from
+`params.py` on every run.
 
 ## Parts
 
