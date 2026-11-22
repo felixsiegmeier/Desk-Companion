@@ -120,6 +120,9 @@ FEET = ((-32.0, -18.0), (32.0, -18.0), (-32.0, 18.0), (32.0, 18.0))
 SPEAKER_PAD_W = 34.0  #: in Y
 SPEAKER_PAD_H = 44.0  #: in Z
 SPEAKER_Z = 42.0
+# 8 mm forward of the flank's centre: there the side is still straight over the
+# speaker's width, so its flat face sits almost flush on the wall.
+SPEAKER_Y = -8.0
 SPEAKER_WALL = 1.5  #: remaining wall over the grille
 SPEAKER_DEPTH = 10.57
 GRILLE_HOLE = 1.2

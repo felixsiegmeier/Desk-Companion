@@ -68,6 +68,37 @@ def stl_stats(path: Path) -> dict:
     }
 
 
+def ray_hits(tris: np.ndarray, origin: np.ndarray,
+             direction: np.ndarray) -> np.ndarray:
+    """Returns the sorted distances at which a ray crosses the surface.
+
+    Moller-Trumbore, vectorised over triangles. A wall is the gap between the
+    first two crossings, which makes the measurement independent of how the
+    surface curves.
+
+    Args:
+        tris (np.ndarray): Triangle corners, shape (n, 3, 3).
+        origin (np.ndarray): Ray start, outside the part.
+        direction (np.ndarray): Unit direction, pointing inwards.
+
+    Returns:
+        np.ndarray: Ascending distances, empty when the ray misses.
+    """
+    edge1 = tris[:, 1] - tris[:, 0]
+    edge2 = tris[:, 2] - tris[:, 0]
+    pvec = np.cross(direction, edge2)
+    det = np.einsum("ij,ij->i", edge1, pvec)
+    usable = np.abs(det) > 1e-12
+    inv = np.where(usable, 1.0 / np.where(usable, det, 1.0), 0.0)
+    tvec = origin - tris[:, 0]
+    u = np.einsum("ij,ij->i", tvec, pvec) * inv
+    qvec = np.cross(tvec, edge1)
+    v = np.einsum("j,ij->i", direction, qvec) * inv
+    distance = np.einsum("ij,ij->i", edge2, qvec) * inv
+    hit = usable & (u >= 0) & (v >= 0) & (u + v <= 1) & (distance > 1e-6)
+    return np.sort(distance[hit])
+
+
 def describe(name: str, part) -> dict:
     """Prints and returns the shape report for one part.
 
@@ -174,6 +205,31 @@ def main() -> int:
             failures.append(f"{name}: inside out")
         if not args.no_preview:
             preview.render(path, PREVIEW / f"{name}.png")
+
+    print("\nwall thickness")
+    for suffix, spec in (("a", params.BODY_A), ("b", params.BODY_B)):
+        tris = preview.load_stl(EXPORT / f"body_{suffix}.stl")
+        plane = params.side_plane(spec, params.SPEAKER_Z, y=params.SPEAKER_Y)
+        measured = []
+        for step in range(12):
+            angle = 2 * np.pi * step / 12
+            offset = (plane.x_dir * 14.5 * np.cos(angle)
+                      + plane.y_dir * 19.0 * np.sin(angle))
+            surface = plane.origin + offset
+            start = surface + plane.z_dir * 10
+            crossings = ray_hits(
+                tris, np.array([start.X, start.Y, start.Z]),
+                np.array([-plane.z_dir.X, -plane.z_dir.Y, -plane.z_dir.Z]))
+            measured.append(float(crossings[1] - crossings[0])
+                            if len(crossings) > 1 else float("inf"))
+        low, high = min(measured), max(measured)
+        print(f"  body_{suffix} speaker wall: {low:.2f} .. {high:.2f} mm "
+              f"(nominal {params.SPEAKER_WALL})")
+        # The samples run along the pad's normal, not the local surface normal,
+        # so where the flank curves away the wall reads thicker. A breakout
+        # reads as a jump into the cavity, well past 4 mm.
+        if low < 1.0 or high > 4.0:
+            failures.append(f"body_{suffix}: speaker wall {low:.2f}..{high:.2f} mm")
 
     print()
     if failures:

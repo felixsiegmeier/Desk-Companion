@@ -20,6 +20,7 @@ from build123d import (
     Sketch,
     extrude,
     loft,
+    offset,
 )
 
 import params as p
@@ -242,19 +243,28 @@ def _button(body: object, spec: p.BodySpec) -> object:
     return body
 
 
-def _speaker(body: object, spec: p.BodySpec) -> object:
-    """Cuts the flat pad, the grille and the room behind it.
+def _speaker(body: object, spec: p.BodySpec, shell: object) -> object:
+    """Cuts the pad, the grille and the room behind it.
+
+    The pad is not a plain prism: the flank curves away towards the back, and a
+    straight pocket breaks through it. Intersecting the prism with a copy of the
+    shell shrunk by the wall thickness keeps a constant 1.5 mm in front of the
+    cone, whatever the curve does.
 
     Args:
         body (Part): Body to cut.
         spec (p.BodySpec): Silhouette in use.
+        shell (Part): Outer solid, used as the offset reference.
 
     Returns:
         Part: Body with the speaker opening.
     """
-    body -= extrude(
-        p.side_plane(spec, p.SPEAKER_Z, inset=p.SPEAKER_WALL)
-        * RectangleRounded(p.SPEAKER_PAD_W, p.SPEAKER_PAD_H, 5.0), -11.0)
+    guard = offset(shell, -p.SPEAKER_WALL)
+    pocket = extrude(
+        p.side_plane(spec, p.SPEAKER_Z, y=p.SPEAKER_Y, inset=p.SPEAKER_WALL)
+        * RectangleRounded(p.SPEAKER_PAD_W, p.SPEAKER_PAD_H, 5.0), -11.0) & guard
+    if pocket is not None:
+        body -= pocket
 
     holes = Sketch()
     for iy in range(-8, 9):
@@ -263,7 +273,8 @@ def _speaker(body: object, spec: p.BodySpec) -> object:
             z = iz * p.GRILLE_PITCH
             if (x / 12.0) ** 2 + (z / 16.5) ** 2 <= 1.0:
                 holes += Pos(x, z) * Circle(p.GRILLE_HOLE / 2)
-    return body - extrude(p.side_plane(spec, p.SPEAKER_Z) * holes, -3.0)
+    return body - extrude(
+        p.side_plane(spec, p.SPEAKER_Z, y=p.SPEAKER_Y) * holes, -3.0)
 
 
 def _usb(body: object, spec: p.BodySpec) -> object:
@@ -313,7 +324,8 @@ def build(spec: p.BodySpec) -> object:
     Returns:
         Part: Finished, closed body.
     """
-    body = outer(spec) - cavity(spec)
+    shell = outer(spec)
+    body = shell - cavity(spec)
     body += _front_block()
     body = _rebate(body)
     body = _display(body)
@@ -322,7 +334,7 @@ def build(spec: p.BodySpec) -> object:
     body = _face_screws(body)
     body = _tongue(body)
     body = _button(body, spec)
-    body = _speaker(body, spec)
+    body = _speaker(body, spec, shell)
     body = _usb(body, spec)
     body = _base(body, spec)
     return body

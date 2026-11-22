@@ -66,7 +66,9 @@ Front is `-Y`, up is `+Z`, the floor is `z = 0`.
 - LED pill 54 × 10 at `z = 14`, strip pocket 56.4 × 12.4 × 1.7.
 - Microphone Ø2.2 at `z = 22`, on a Ø16 tube 12 mm behind the wall.
 - Button seat Ø22 × 1.2 on top, Ø10.3 thread hole.
-- Speaker pad 34 × 44 on the right flank, tilted with the wall, Ø1.2 grille.
+- Speaker: pad 34 × 44 on the right flank, 8 mm forward of the flank's
+  centre, Ø1.2 grille. The pocket is cut against the shell shrunk by 1.5 mm,
+  not as a straight prism, so it follows the curve and cannot break through.
 - USB-C: 13 × 7 opening in a 16 × 10 × 1.2 flange recess, right flank at
   `z = 13`.
 - Base: 2 mm plate flush in the floor opening, four M3 insert bosses.
@@ -107,9 +109,14 @@ box, then re-reads the exported STL and counts open and non-manifold edges
 normals). Finally it intersects the body with faceplate, base, button and
 diffuser; each overlap must be 0.
 
-That is how two real defects were found: the front block only touched the
-shell's wall, which left coincident faces and sliver triangles, and the base
-plate was mirrored because its build plane pointed down.
+A ray cast from outside over the speaker pad measures the first two crossings;
+a wall reads as a short gap, a breakout as one several millimetres deep.
+
+That is how three real defects were found: the front block only touched the
+shell's wall, which left coincident faces and sliver triangles; the base plate
+was mirrored because its build plane pointed down; and the speaker pocket, cut
+as a straight prism, broke through the rounded corner of the flank and left an
+L-shaped hole.
 
 ## Deviations from the master prompt
 
@@ -129,8 +136,11 @@ Each one has a reason; none is cosmetic.
    so the plate fills the floor opening and the seam is a hairline.
 6. **Button 9 mm tall.** The panel button's actuator protrudes 7 mm; the cap
    must cover it.
-7. **Strip air gap 0.6 mm** (nominal 0.5) and **speaker pad 1.93 mm** behind the
-   outer surface (nominal 1.5) follow from the strip and speaker thicknesses.
+7. **Strip air gap 0.6 mm** (nominal 0.5) follows from the strip's thickness.
+   **Speaker wall 1.18–2.38 mm**: the pocket keeps 1.5 mm perpendicular to the
+   shell, and the samples run along the pad's normal, so where the flank curves
+   away they read thicker. The speaker's flat face only touches the curved wall
+   near its centre; a foam gasket carries the seal.
 8. **One trapezoidal coat instead of a smooth pebble curve.** The taper is a
    power curve per axis; a real superellipse would need a different loft.
 
@@ -142,4 +152,5 @@ Each one has a reason; none is cosmetic.
 - The grille's hole pattern is a plain ellipse; the reference has a finer,
   denser grid.
 - Cable routing inside is undefined beyond "generous cavity".
-- The speaker has no decoupling; it is glued to a 1.5 mm wall.
+- The speaker has no decoupling; it is glued to a 1.5 mm wall, and its flat
+  frame meets a curved wall, so the gasket does real work.
