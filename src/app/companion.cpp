@@ -18,7 +18,7 @@ constexpr uint32_t kLatchMs = 4000;
 // Silence after playback before the mic opens; the amplifier and room ring.
 constexpr uint32_t kTailMs = 300;
 // Assume the amplifier is still settling; the VAD stays blind for this long.
-constexpr uint32_t kLatchGuardMs = 400;
+constexpr uint32_t kLatchGuardMs = 350;
 // Placeholder for the network round trip until the HTTP client exists.
 // Small pause before the blocking HTTP call so the LED switches visibly.
 constexpr uint32_t kThinkingMs = 150;
@@ -291,7 +291,10 @@ void tick() {
           gPlaybackDone = now;
         }
       } else if (now - gPlaybackDone >= kTailMs) {
-        startCapture(1000);  // the amplifier rings longer than the mic
+        // One second was too patient: a child answering straight away spoke
+        // into the guard at 700-800 rms and was only heard two seconds later.
+        // The amplifier is muted before this point, so 350 ms is enough.
+        startCapture(350);
         gLatchStart = now;
         ui::setState(ui::State::kLatch);
         ui::setProgress(1.0f);
