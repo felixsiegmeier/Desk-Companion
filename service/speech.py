@@ -23,12 +23,15 @@ the tool result continues the same spoken reply.
 import asyncio
 import json
 import os
+import re
 from typing import AsyncIterator
 
 import edge_tts
 
 import llm
 import mqtt
+import timers
+import turns
 
 SAMPLE_RATE = 22050
 TTS_RATE = os.environ.get("TTS_RATE", "+10%")
@@ -81,6 +84,30 @@ TOOLS = [{
             "required": ["colors"],
         },
     },
+}, {
+    "type": "function",
+    "function": {
+        "name": "set_timer",
+        "description": (
+            "Kuendigt nach einer Wartezeit etwas an, zum Beispiel 'in zehn "
+            "Minuten ans Essen erinnern'. Immer nur benutzen, wenn das Kind "
+            "ausdruecklich eine Erinnerung oder eine Wartezeit will."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "seconds": {
+                    "type": "integer",
+                    "description": "Wartezeit in Sekunden, hoechstens 43200",
+                },
+                "text": {
+                    "type": "string",
+                    "description": "Was dann gesagt werden soll, ein kurzer Satz",
+                },
+            },
+            "required": ["seconds", "text"],
+        },
+    },
 }]
 
 SENTENCE_END = ".!?…"
@@ -91,6 +118,23 @@ MAX_ROUNDS = 2      # one tool round; a second would just add latency
 
 _PAUSE_MS = {".": 300, "!": 380, "?": 520, "…": 450, ",": 120}
 _DEFAULT_PAUSE_MS = 300
+
+# The model likes to bracket a mood in the middle or at the end of a reply as
+# well. Anything in brackets up to this length is protocol and never spoken.
+_TAG = re.compile(r"\[[^\]]{1,24}\]")
+
+
+def strip_tags(text: str) -> str:
+    """Removes bracketed tags anywhere in a text.
+
+    Args:
+        text (str): Model output, possibly with ``[grummel]`` in it.
+
+    Returns:
+        str: The text without tags and without doubled spaces.
+    """
+    cleaned = _TAG.sub(" ", text)
+    return " ".join(cleaned.split())
 
 
 def pause_ms(text: str) -> int:
@@ -155,8 +199,8 @@ def split_tag(text: str) -> tuple[str, str]:
         name = tag[1:].strip().lower()
         # A bracket at the very start is protocol, never prose. Strip it even
         # when the model invents a name, so nobody hears "[seufzend]" spoken.
-        return (name if name in EMOTIONS else "neutral"), rest.strip()
-    return "neutral", text.strip()
+        return (name if name in EMOTIONS else "neutral"), strip_tags(rest)
+    return "neutral", strip_tags(text)
 
 
 async def read_tag(deltas) -> tuple[str, str]:
@@ -208,6 +252,17 @@ async def execute(call: dict, device: str) -> str:
         return "Fehler: die Argumente waren kein gueltiges JSON."
 
     name = call.get("name", "")
+    if name == "set_timer":
+        timer = timers.add(device, str(arguments.get("text", "")),
+                           int(arguments.get("seconds", 60)))
+        if not timer["text"]:
+            return "Kein Text fuer die Erinnerung angegeben."
+        if timer["seconds"] < 90:
+            when = f"{timer['seconds']} Sekunden"
+        else:
+            when = f"{timer['seconds'] / 60:.0f} Minuten"
+        return f"Erinnerung gesetzt: in {when} '{timer['text']}'."
+
     if name == "set_light":
         colours = arguments.get("colors") or arguments.get("color") or ["weiss"]
         return await mqtt.set_light(
@@ -259,7 +314,7 @@ class Spoken:
         while True:
             cut = sentence_end(buffer)
             if cut:
-                text = buffer[:cut].strip()
+                text = strip_tags(buffer[:cut])
                 buffer = buffer[cut:]
                 if text:
                     yield text
@@ -268,7 +323,7 @@ class Spoken:
                 buffer += await deltas.__anext__()
             except StopAsyncIteration:
                 break
-        rest = buffer.strip()
+        rest = strip_tags(buffer)
         if rest:
             yield rest
 
@@ -317,6 +372,8 @@ class Spoken:
                 })
                 for index, call in enumerate(calls):
                     result = await execute(call, self._device)
+                    turns.log_action(self._device, call["name"],
+                                     call["arguments"] or "{}", result)
                     print(f"tool[{self._device}]: {call['name']} -> {result}",
                           flush=True)
                     messages.append({

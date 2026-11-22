@@ -116,6 +116,10 @@ bool connectBroker() {
   Serial.printf("mqtt: %s\n", topic);
   snprintf(topic, sizeof(topic), "desk/%s/say", kDeviceId);
   gClient.subscribe(topic);
+  // A message published while the device was off would be lost: MQTT keeps
+  // nothing for absent subscribers. Ask the server for one after every connect.
+  snprintf(gAnnounce, sizeof(gAnnounce), "pending");
+  gHasAnnounce = true;
   return true;
 }
 

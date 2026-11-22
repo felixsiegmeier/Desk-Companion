@@ -132,6 +132,12 @@ bool readResponseHeaders() {
     }
     buf[len++] = static_cast<uint8_t>(c);
     if (len >= 4 && memcmp(buf + len - 4, "\r\n\r\n", 4) == 0) {
+      // 204 means "nothing waiting", the normal answer when the server asks for
+      // a pending message after boot. Not an error.
+      if (memcmp(buf, "HTTP/1.1 204", 12) == 0 ||
+          memcmp(buf, "HTTP/1.0 204", 12) == 0) {
+        return false;
+      }
       if (memcmp(buf, "HTTP/1.1 200", 12) != 0 &&
           memcmp(buf, "HTTP/1.0 200", 12) != 0) {
         Serial.printf("http: %.40s\n", reinterpret_cast<char*>(buf));

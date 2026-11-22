@@ -11,6 +11,7 @@ import asyncio
 import os
 import shutil
 import struct
+import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -21,15 +22,19 @@ from fastapi.responses import HTMLResponse, Response, StreamingResponse
 
 import conv
 import llm
+import json
+
 import mqtt
 import prompting
 import speech
+import timers
 import stt
 import turns
 
 VENV_BIN = Path.home() / "piper-venv" / "bin"
 EDGE_TTS = str(VENV_BIN / "edge-tts")
 SOX = shutil.which("sox") or "/usr/bin/sox"
+FFMPEG = shutil.which("ffmpeg") or ""
 
 # name -> (edge voice, pitch)
 VOICES = {
@@ -53,8 +58,18 @@ TTS_TIMEOUT_S = 60
 SAMPLE_RATE = speech.SAMPLE_RATE
 # Spoken messages from the phone. Runtime data, not part of the repository.
 MEDIA = Path(__file__).parent / "media"
+WWW = Path(__file__).parent / "www"
+# Messages that were announced but never fetched. The device asks for one on
+# every broker connect, so a message published while it was off is not lost.
+PENDING = Path(__file__).parent / "state" / "pending.json"
 
 app = FastAPI(title="Desk Companion", version="0.2.0")
+
+
+@app.on_event("startup")
+async def start_timers() -> None:
+    """Starts the background timer check."""
+    timers.start(announce_text)
 
 stt.load_env()
 
@@ -422,6 +437,119 @@ async def turn_raw(
                           probe=bool(probe))
 
 
+def _read_pending() -> dict:
+    """Returns the pending messages per device."""
+    try:
+        data = json.loads(PENDING.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_pending(data: dict) -> None:
+    """Writes the pending messages atomically.
+
+    Args:
+        data (dict): Device id to list of message ids.
+    """
+    PENDING.parent.mkdir(exist_ok=True)
+    tmp = PENDING.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(PENDING)
+
+
+def add_pending(device: str, ident: str) -> None:
+    """Remembers a message until a device fetches it.
+
+    Args:
+        device (str): Device id.
+        ident (str): Message id.
+    """
+    data = _read_pending()
+    data.setdefault(device, []).append(ident)
+    _write_pending(data)
+
+
+def drop_pending(ident: str) -> None:
+    """Forgets a fetched message, whichever device it was for.
+
+    Args:
+        ident (str): Message id.
+    """
+    data = _read_pending()
+    for device in list(data):
+        if ident in data[device]:
+            data[device].remove(ident)
+            if not data[device]:
+                data.pop(device)
+    _write_pending(data)
+
+
+async def announce_text(dev: str, text: str, voice: str = "") -> str:
+    """Renders a text and announces it to a device.
+
+    Args:
+        dev (str): Device id.
+        text (str): What to say.
+        voice (str): Voice key, defaults to the service default.
+
+    Returns:
+        str: The stored message id.
+    """
+    key = voice or DEFAULT_VOICE
+    edge_voice, preset_pitch = VOICES[key]
+    MEDIA.mkdir(exist_ok=True)
+    prune_media()
+    ident = f"say-{int(time.time() * 1000)}.wav"
+    mp3 = MEDIA / f"{ident}.mp3"
+    render_mp3(text, edge_voice, preset_pitch, TTS_RATE, mp3)
+    mp3_to_wav(mp3, MEDIA / ident)
+    mp3.unlink(missing_ok=True)
+    add_pending(dev, ident)
+    await mqtt.announce(dev, ident)
+    print(f"say[{dev}]: -> {ident}", flush=True)
+    return ident
+
+
+def prune_media() -> None:
+    """Deletes stored messages older than a day."""
+    cutoff = time.time() - 86400
+    for item in MEDIA.glob("say-*.wav"):
+        if item.stat().st_mtime < cutoff:
+            item.unlink(missing_ok=True)
+
+
+def to_wav(source: Path, target: Path) -> None:
+    """Converts any recording into 22.05 kHz mono WAV.
+
+    The phone records m4a, which sox cannot read, so ffmpeg does the decoding
+    and levels the recording to a comfortable volume.
+
+    Args:
+        source (Path): Uploaded file.
+        target (Path): Where to write the WAV.
+
+    Raises:
+        RuntimeError: If the converter is missing or fails.
+    """
+    if FFMPEG:
+        cmd = [
+            FFMPEG, "-y", "-t", "60", "-i", str(source), "-ac", "1",
+            "-ar", str(SAMPLE_RATE), "-af",
+            "highpass=f=60,loudnorm=I=-16:TP=-3:LRA=11", str(target),
+        ]
+    elif source.suffix.lower() in (".wav", ".mp3", ".ogg", ".flac"):
+        cmd = [SOX, str(source), "-r", str(SAMPLE_RATE), "-c", "1", "-b", "16",
+               str(target), "highpass", "60", "norm", "-3"]
+    else:
+        raise RuntimeError("kein ffmpeg auf dem Pi")
+    result = subprocess.run(cmd, capture_output=True, timeout=TTS_TIMEOUT_S)
+    if result.returncode != 0 or not target.exists():
+        raise RuntimeError(
+            result.stderr.decode("utf-8", "replace").strip()[:200] or "Konverter fehlgeschlagen"
+        )
+
+
 @app.post("/say")
 async def say(voice: str = Query(default=""), device: str = Query(default=""),
               text: str = Query(default="")) -> dict:
@@ -448,26 +576,35 @@ async def say(voice: str = Query(default=""), device: str = Query(default=""),
         raise HTTPException(status_code=404, detail=f"unknown voice '{key}'")
     dev = resolve_device(device)
 
-    edge_voice, preset_pitch = VOICES[key]
-    MEDIA.mkdir(exist_ok=True)
-    # A message is only useful until the device has played it; yesterday it
-    # does not need to stay on disk.
-    cutoff = time.time() - 86400
-    for old_file in MEDIA.glob("say-*.wav"):
-        if old_file.stat().st_mtime < cutoff:
-            old_file.unlink(missing_ok=True)
-    ident = f"say-{int(time.time() * 1000)}.wav"
-    target = MEDIA / ident
     try:
-        render_mp3(text, edge_voice, preset_pitch, TTS_RATE,
-                   target.with_suffix(".mp3"))
-        mp3_to_wav(target.with_suffix(".mp3"), target)
-        target.with_suffix(".mp3").unlink(missing_ok=True)
-        await mqtt.announce(dev, ident)
+        ident = await announce_text(dev, text, key)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     print(f"say[{dev}]: {len(text)} characters -> {ident}", flush=True)
     return {"ok": True, "id": ident, "device": dev}
+
+
+@app.get("/say/pending")
+def say_pending(device: str = Query(default="")) -> Response:
+    """Returns the oldest unfetched message of a device, if any.
+
+    The device asks for this after every broker connect, which is how a message
+    published while it was off still arrives.
+
+    Args:
+        device (str): Device id.
+
+    Returns:
+        Response: The WAV, or 204 when nothing is waiting.
+    """
+    dev = resolve_device(device)
+    data = _read_pending()
+    waiting = data.get(dev) or []
+    if not waiting:
+        return Response(status_code=204)
+    ident = waiting[0]
+    drop_pending(ident)
+    return Response(content=(MEDIA / ident).read_bytes(), media_type="audio/wav")
 
 
 @app.get("/say/{ident}")
@@ -489,6 +626,7 @@ def say_audio(ident: str) -> StreamingResponse:
     path = MEDIA / Path(ident).name
     if not path.exists():
         raise HTTPException(status_code=404, detail="unknown message")
+    drop_pending(ident)
 
     async def body():
         """Yields the file in blocks."""
@@ -500,6 +638,73 @@ def say_audio(ident: str) -> StreamingResponse:
                 yield block
 
     return StreamingResponse(body(), media_type="audio/wav")
+
+
+@app.get("/app", response_class=HTMLResponse)
+def mobile_app() -> str:
+    """Returns the phone page.
+
+    Returns:
+        str: The HTML from ``www/app.html``.
+    """
+    return (WWW / "app.html").read_text(encoding="utf-8")
+
+
+@app.post("/light")
+async def light(device: str = Query(default=""),
+                colors: str = Query(default="weiss"),
+                level: float = Query(default=0.8),
+                seconds: int = Query(default=60)) -> dict:
+    """Sets the LED strip from the phone page.
+
+    Args:
+        device (str): Device id.
+        colors (str): Comma separated colour names.
+        level (float): Brightness 0..1.
+        seconds (int): Duration, capped at ``mqtt.MAX_SECONDS``.
+
+    Returns:
+        dict: ``{"ok": true, ...}``.
+    """
+    dev = resolve_device(device)
+    names = [name.strip() for name in colors.split(",") if name.strip()]
+    result = await mqtt.set_light(dev, names or ["weiss"], level, seconds)
+    return {"ok": True, "device": dev, "result": result}
+
+
+@app.post("/say_audio")
+async def say_audio(file: UploadFile = File(...),
+                    device: str = Query(default="")) -> dict:
+    """Speaks a recording from the phone.
+
+    Args:
+        file (UploadFile): Recording, any format the converter understands.
+        device (str): Device id.
+
+    Returns:
+        dict: ``{"ok": true, "id": ...}``.
+
+    Raises:
+        HTTPException: If the upload is empty or conversion fails.
+    """
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="empty upload")
+    dev = resolve_device(device)
+    MEDIA.mkdir(exist_ok=True)
+    prune_media()
+    ident = f"say-{int(time.time() * 1000)}.wav"
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            suffix = Path(file.filename or "recording").suffix or ".m4a"
+            source = Path(tmp) / f"source{suffix}"
+            source.write_bytes(raw)
+            to_wav(source, MEDIA / ident)
+        await mqtt.announce(dev, ident)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    print(f"say[{dev}]: recording {len(raw)} bytes -> {ident}", flush=True)
+    return {"ok": True, "id": ident, "device": dev}
 
 
 @app.post("/forget")

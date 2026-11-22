@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Roboter</title>
+<style>
+  :root {
+    --bg: #12151c; --card: #1c2130; --ink: #e8eef7; --dim: #8a94a8;
+    --accent: #ffb45e; --ok: #4ad4a4;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; padding: 16px 16px 40px;
+    background: var(--bg); color: var(--ink);
+    font: 17px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  }
+  h1 { font-size: 22px; margin: 4px 0 16px; font-weight: 600; letter-spacing: .01em; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em;
+       color: var(--dim); margin: 24px 0 8px; font-weight: 600; }
+  .card { background: var(--card); border-radius: 16px; padding: 14px; }
+  button {
+    font: inherit; color: var(--ink); background: #2a3145; border: 0;
+    border-radius: 12px; padding: 12px 16px; min-height: 48px;
+  }
+  button:active { background: #38415c; }
+  button.primary { background: var(--accent); color: #20180c; font-weight: 600; }
+  button.on { outline: 2px solid var(--accent); }
+  textarea {
+    width: 100%; min-height: 88px; resize: vertical; font: inherit;
+    color: var(--ink); background: #151a24; border: 1px solid #2c3448;
+    border-radius: 12px; padding: 12px;
+  }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .row > * { flex: 1 1 auto; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .chips button { min-height: 40px; padding: 8px 12px; font-size: 15px; color: var(--dim); }
+  .swatches { display: flex; gap: 10px; flex-wrap: wrap; }
+  .swatch {
+    width: 44px; height: 44px; border-radius: 50%; border: 2px solid #0000;
+  }
+  .swatch.on { border-color: var(--ink); }
+  label { display: flex; align-items: center; gap: 12px; margin-top: 12px; color: var(--dim); }
+  input[type="range"] { flex: 1; accent-color: var(--accent); }
+  select, input[type="file"] {
+    font: inherit; color: var(--ink); background: #2a3145; border: 0;
+    border-radius: 10px; padding: 10px; min-height: 44px;
+  }
+  .muted { color: var(--dim); font-size: 15px; }
+  #toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px);
+    background: #2a3145; color: var(--ink); padding: 12px 18px; border-radius: 999px;
+    opacity: 0; transition: .18s; pointer-events: none; font-size: 15px;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%); }
+</style>
+</head>
+<body>
+
+<h1>Roboter</h1>
+
+<div class="row" id="devices">
+  <button data-dev="nora" class="on">Nora</button>
+  <button data-dev="mika">Mika</button>
+</div>
+
+<h2>Sagen</h2>
+<div class="card">
+  <textarea id="text" placeholder="Was soll Roboter sagen?"></textarea>
+  <div class="row" style="margin-top:10px">
+    <button class="primary" id="say">Sprechen</button>
+  </div>
+  <div class="chips">
+    <button data-say="Komm bitte zum Essen.">Essen</button>
+    <button data-say="Zeit fürs Zähneputzen.">Zähne</button>
+    <button data-say="Wir fahren gleich los.">Losfahren</button>
+    <button data-say="Schlafenszeit, ab ins Bett.">Bett</button>
+  </div>
+</div>
+
+<h2>Licht</h2>
+<div class="card">
+  <div class="swatches" id="swatches"></div>
+  <label>Helligkeit <input type="range" id="level" min="10" max="100" value="80"></label>
+  <label>Dauer
+    <select id="seconds">
+      <option value="15">15 s</option>
+      <option value="30">30 s</option>
+      <option value="60" selected>1 min</option>
+      <option value="120">2 min</option>
+    </select>
+  </label>
+  <div class="muted" style="margin-top:8px">Farbe antippen, dann leuchtet die Leiste.</div>
+</div>
+
+<h2>Selbst sprechen</h2>
+<div class="card">
+  <p class="muted" style="margin:0 0 10px">
+    Nimmt mit dem iPhone auf und Roboter sagt es weiter. Die Aufnahme geht an den
+    Pi, nicht ins Internet.
+  </p>
+  <input type="file" accept="audio/*" capture="microphone" id="rec">
+</div>
+
+<div id="toast"></div>
+
+<script>
+const colours = {
+  weiss: '#fff3d6', warmweiss: '#ffd6aa', rot: '#ff281e', orange: '#ff821e',
+  gelb: '#ffdc3c', gruen: '#3cdc5a', tuerkis: '#28dcc8', blau: '#2878ff',
+  violett: '#aa50ff', rosa: '#ff6eb4'
+};
+let device = 'nora';
+
+const toast = (msg) => {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 1800);
+};
+
+document.getElementById('devices').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-dev]');
+  if (!btn) return;
+  device = btn.dataset.dev;
+  for (const b of document.querySelectorAll('#devices button')) b.classList.toggle('on', b === btn);
+});
+
+async function say(text) {
+  if (!text.trim()) return toast('Nichts zu sagen');
+  const url = `/say?device=${device}&text=${encodeURIComponent(text)}`;
+  const r = await fetch(url, { method: 'POST' });
+  toast(r.ok ? 'Gesagt' : 'Fehler');
+}
+
+document.getElementById('say').onclick = () => say(document.getElementById('text').value);
+document.querySelectorAll('[data-say]').forEach((b) => {
+  b.onclick = () => say(b.dataset.say);
+});
+
+const sw = document.getElementById('swatches');
+for (const [name, hex] of Object.entries(colours)) {
+  const dot = document.createElement('button');
+  dot.className = 'swatch';
+  dot.style.background = hex;
+  dot.title = name;
+  dot.onclick = async () => {
+    const level = document.getElementById('level').value / 100;
+    const seconds = document.getElementById('seconds').value;
+    const url = `/light?device=${device}&colors=${name}&level=${level}&seconds=${seconds}`;
+    const r = await fetch(url, { method: 'POST' });
+    toast(r.ok ? `Licht ${name}` : 'Fehler');
+  };
+  sw.appendChild(dot);
+}
+
+document.getElementById('rec').onchange = async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  toast('Wird übertragen …');
+  const form = new FormData();
+  form.append('file', file, file.name || 'aufnahme');
+  const r = await fetch(`/say_audio?device=${device}`, { method: 'POST', body: form });
+  toast(r.ok ? 'Roboter sagt es' : 'Fehler beim Abspielen');
+};
+</script>
+</body>
+</html>
