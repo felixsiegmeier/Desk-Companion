@@ -11,18 +11,21 @@ namespace {
 
 constexpr uint16_t kBrokerPort = 1883;
 constexpr uint32_t kRetryMs = 5000;
-constexpr size_t kBufferBytes = 96;
+constexpr size_t kBufferBytes = 128;
+// level, seconds, count, then three numbers per colour, at most three colours.
+constexpr uint8_t kMaxValues = 12;
+constexpr uint8_t kMaxColours = 3;
 
 WiFiClient gWifi;
 PubSubClient gClient(gWifi);
 uint32_t gLastAttempt = 0;
 bool gTrying = false;
 
-/** Splits "255,240,220,0.8,30" into its parts. */
-uint8_t parse(const char* payload, float out[5]) {
+/** Splits "0.80,60,2,255,0,0,0,0,255" into its numbers. */
+uint8_t parse(const char* payload, float out[kMaxValues]) {
   uint8_t count = 0;
   const char* cursor = payload;
-  while (count < 5 && cursor != nullptr && *cursor != 0) {
+  while (count < kMaxValues && cursor != nullptr && *cursor != 0) {
     char* end = nullptr;
     out[count] = strtof(cursor, &end);
     if (end == cursor) {
@@ -34,26 +37,46 @@ uint8_t parse(const char* payload, float out[5]) {
   return count;
 }
 
-/** Handles one message on desk/<id>/light: r,g,b,level,seconds. */
+/** Clamps a float to 0..255 for a colour channel. */
+uint8_t channel(float value) {
+  return static_cast<uint8_t>(value < 0.0f ? 0.0f : (value > 255.0f ? 255.0f : value));
+}
+
+/** Handles one message on desk/<id>/light: level,seconds,count,rgb... */
 void onLight(const uint8_t* payload, unsigned int length) {
   char text[kBufferBytes] = {};
   const unsigned int take = length < sizeof(text) - 1 ? length : sizeof(text) - 1;
   memcpy(text, payload, take);
 
-  float parts[5] = {};
-  if (parse(text, parts) < 5) {
+  float parts[kMaxValues] = {};
+  const uint8_t values = parse(text, parts);
+  if (values < 6) {
     Serial.printf("mqtt: bad light '%s'\n", text);
     return;
   }
-  const uint8_t r = static_cast<uint8_t>(constrain(parts[0], 0, 255));
-  const uint8_t g = static_cast<uint8_t>(constrain(parts[1], 0, 255));
-  const uint8_t b = static_cast<uint8_t>(constrain(parts[2], 0, 255));
-  const float level = parts[3] < 0.0f ? 0.0f : (parts[3] > 1.0f ? 1.0f : parts[3]);
-  const uint32_t seconds = parts[4] < 0 ? 0 : static_cast<uint32_t>(parts[4]);
 
-  Serial.printf("mqtt: light %u,%u,%u at %.2f for %us\n", r, g, b, level,
+  const float level = parts[0] < 0.0f ? 0.0f : (parts[0] > 1.0f ? 1.0f : parts[0]);
+  const uint32_t seconds = parts[1] < 0 ? 0 : static_cast<uint32_t>(parts[1]);
+  uint8_t count = static_cast<uint8_t>(parts[2]);
+  if (count < 1) {
+    count = 1;
+  }
+  if (count > kMaxColours) {
+    count = kMaxColours;
+  }
+  if (values < 3 + count * 3) {
+    Serial.printf("mqtt: short light '%s'\n", text);
+    return;
+  }
+
+  uint8_t rgb[9] = {};
+  for (uint8_t i = 0; i < count * 3; ++i) {
+    rgb[i] = channel(parts[3 + i]);
+  }
+
+  Serial.printf("mqtt: light %u colour(s) at %.2f for %us\n", count, level,
                 static_cast<unsigned>(seconds));
-  ui::setLightOverride(r, g, b, level, seconds * 1000);
+  ui::setLightOverride(rgb, count, level, seconds * 1000);
 }
 
 /** Dispatches an incoming message. */

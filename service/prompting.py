@@ -36,9 +36,10 @@ FORMAT_GUARD = (
 
 TOOL_GUARD = (
     "# Werkzeuge\n"
-    "Du kannst die LED-Leiste unter deinem Gesicht steuern (Farbe, Helligkeit, "
-    "Dauer). Wenn das Kind Licht, Farbe oder Helligkeit erwaehnt, benutze das "
-    "Werkzeug. Sage vorher **einen kurzen Satz**, was du tust, zum Beispiel "
+    "Du kannst die LED-Leiste unter deinem Gesicht steuern: eine bis drei "
+    "Farben, Helligkeit, Dauer. Bei mehreren Farben teil sich die Leiste von "
+    "links nach rechts auf. Wenn das Kind Licht, Farbe oder Helligkeit "
+    "erwaehnt, benutze das Werkzeug. Sage vorher **einen kurzen Satz**, was du tust, zum Beispiel "
     "'Moment, ich mach das Licht an.' Erst reden, dann arbeiten: sonst steht das "
     "Kind eine Weile vor einem schweigenden Geraet. Behaupte nie, du haettest "
     "etwas gesteuert, wenn das Werkzeug nicht geantwortet hat."

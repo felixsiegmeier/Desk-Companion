@@ -77,9 +77,8 @@ FaceParams gFaceParams = kCalm;
 uint16_t gInk = 0;
 uint16_t gPupil = 0;
 bool gOverrideOn = false;
-uint8_t gOverrideR = 0;
-uint8_t gOverrideG = 0;
-uint8_t gOverrideB = 0;
+uint8_t gOverrideCount = 1;
+uint8_t gOverrideRgb[9] = {};
 float gOverrideLevel = 1.0f;
 uint32_t gOverrideUntil = 0;
 
@@ -294,7 +293,9 @@ void drawStick(uint32_t now) {
       // A very slow breath keeps it from looking like a stuck pixel.
       const float breathe = 0.88f + 0.12f * sinf(now / 1800.0f * kTwoPi);
       for (uint16_t i = 0; i < kN; ++i) {
-        strip.setPixelColor(i, dim(gOverrideR, gOverrideG, gOverrideB,
+        const uint8_t segment = static_cast<uint8_t>(i * gOverrideCount / kN);
+        const uint8_t* rgb = gOverrideRgb + segment * 3;
+        strip.setPixelColor(i, dim(rgb[0], rgb[1], rgb[2],
                                    gOverrideLevel * breathe));
       }
       strip.show();
@@ -444,11 +445,13 @@ void setProgress(float progress) { gProgress = progress; }
 
 void setLevel(float level) { gLevel = level; }
 
-void setLightOverride(uint8_t r, uint8_t g, uint8_t b, float level, uint32_t ms) {
+void setLightOverride(const uint8_t* rgb, uint8_t count, float level,
+                      uint32_t ms) {
   gOverrideOn = true;
-  gOverrideR = r;
-  gOverrideG = g;
-  gOverrideB = b;
+  gOverrideCount = count < 1 ? 1 : (count > 3 ? 3 : count);
+  for (uint8_t i = 0; i < 9; ++i) {
+    gOverrideRgb[i] = rgb[i];
+  }
   gOverrideLevel = clampUnit(level);
   const uint32_t hold = ms == 0 ? 600000UL : ms;
   gOverrideUntil = millis() + hold;

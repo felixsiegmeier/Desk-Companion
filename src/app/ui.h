@@ -55,16 +55,18 @@ void setState(State state);
 void setProgress(float progress);
 
 /**
- * Overrides the LED strip with a colour for a while.
+ * Overrides the LED strip with one colour or a few, evenly spread.
  *
- * Used by the voice command "leuchte hellweiss": the strip ignores the state
- * until the time is up, then falls back to whatever the device is doing.
+ * The strip ignores the state until the time is up, then falls back to whatever
+ * the device is doing. One colour fills all LEDs, two split the row in half,
+ * three in thirds.
  *
- * @param r,g,b   Colour.
+ * @param rgb     Two bytes per colour, up to three colours, r,g,b,r,g,b,...
+ * @param count   Number of colours, 1..3.
  * @param level   Brightness, 0..1.
  * @param ms      Duration; 0 means ten minutes.
  */
-void setLightOverride(uint8_t r, uint8_t g, uint8_t b, float level, uint32_t ms);
+void setLightOverride(const uint8_t* rgb, uint8_t count, float level, uint32_t ms);
 
 /**
  * Sets the current audio activity, 0..1.

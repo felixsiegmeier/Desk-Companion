@@ -56,10 +56,15 @@ TOOLS = [{
         "parameters": {
             "type": "object",
             "properties": {
-                "color": {
-                    "type": "string",
-                    "enum": sorted(mqtt.COLOURS),
-                    "description": "Farbe der Leiste",
+                "colors": {
+                    "type": "array",
+                    "items": {"type": "string", "enum": sorted(mqtt.COLOURS)},
+                    "minItems": 1,
+                    "maxItems": mqtt.MAX_COLOURS,
+                    "description": (
+                        "Eine bis drei Farben. Bei mehreren wird die Leiste "
+                        "gleichmaessig aufgeteilt, die erste Farbe links."
+                    ),
                 },
                 "level": {
                     "type": "number",
@@ -67,10 +72,13 @@ TOOLS = [{
                 },
                 "seconds": {
                     "type": "integer",
-                    "description": "Wie lange die Farbe bleibt, in Sekunden",
+                    "description": (
+                        "Wie lange die Farbe bleibt, in Sekunden, hoechstens "
+                        f"{mqtt.MAX_SECONDS}"
+                    ),
                 },
             },
-            "required": ["color"],
+            "required": ["colors"],
         },
     },
 }]
@@ -201,9 +209,10 @@ async def execute(call: dict, device: str) -> str:
 
     name = call.get("name", "")
     if name == "set_light":
+        colours = arguments.get("colors") or arguments.get("color") or ["weiss"]
         return await mqtt.set_light(
             device,
-            arguments.get("color", "weiss"),
+            colours,
             arguments.get("level", 0.8),
             arguments.get("seconds", 60),
         )

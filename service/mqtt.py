@@ -7,7 +7,7 @@ command, moved off the loop with ``asyncio.to_thread``.
 
 Topics:
 
-    desk/<device>/light     r,g,b,level,seconds
+    desk/<device>/light     level,seconds,count,r,g,b,...  (1..3 colours)
     desk/<device>/say       reserved: spoken messages from the phone
 """
 
@@ -17,6 +17,10 @@ import os
 import paho.mqtt.publish as publish
 
 HOST = os.environ.get("MQTT_HOST", "127.0.0.1")
+# Long enough for "leuchte hell", short enough that the strip does not hide the
+# device state for minutes.
+MAX_SECONDS = 120
+MAX_COLOURS = 3
 PORT = int(os.environ.get("MQTT_PORT", "1883"))
 
 # Colour names the model may use. Mapping here, not in the prompts: the model
@@ -55,22 +59,36 @@ async def publish_async(topic: str, payload: str) -> None:
     await asyncio.to_thread(_publish, topic, payload)
 
 
-async def set_light(device: str, colour: str, level: float = 0.8,
+async def set_light(device: str, colours: list[str] | str, level: float = 0.8,
                     seconds: int = 60) -> str:
     """Sets the LED strip of a device.
 
+    The model picks colour names; the split across the row is decided here, not
+    by the model. One colour fills all LEDs, two split the row in half, three in
+    thirds.
+
     Args:
         device (str): Device id.
-        colour (str): One of ``COLOURS``; unknown names fall back to white.
+        colours (list[str] | str): One to three names from ``COLOURS``.
+            Unknown names fall back to white.
         level (float): Brightness 0..1.
-        seconds (int): How long to hold the colour.
+        seconds (int): How long to hold the colour, at most ``MAX_SECONDS``.
 
     Returns:
         str: A short confirmation for the model, in German.
     """
-    name = (colour or "").strip().lower()
-    r, g, b = COLOURS.get(name, COLOURS["weiss"])
+    if isinstance(colours, str):
+        colours = [colours]
+    names = [(name or "").strip().lower() for name in (colours or [])][:MAX_COLOURS]
+    names = [name for name in names if name] or ["weiss"]
+    table = [COLOURS.get(name, COLOURS["weiss"]) for name in names]
     level = min(max(float(level), 0.0), 1.0)
-    seconds = max(1, min(int(seconds), 600))
-    await publish_async(f"desk/{device}/light", f"{r},{g},{b},{level:.2f},{seconds}")
-    return f"Das Licht steht auf {name or 'weiss'} mit {int(level * 100)} % fuer {seconds} Sekunden."
+    seconds = max(1, min(int(seconds), MAX_SECONDS))
+
+    payload = f"{level:.2f},{seconds},{len(table)}"
+    payload += "".join(f",{r},{g},{b}" for r, g, b in table)
+    await publish_async(f"desk/{device}/light", payload)
+
+    spoken = " und ".join(names)
+    return (f"Das Licht steht auf {spoken} mit {int(level * 100)} % fuer "
+            f"{seconds} Sekunden.")
