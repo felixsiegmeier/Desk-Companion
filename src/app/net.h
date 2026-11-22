@@ -28,6 +28,17 @@ void maintain(uint32_t now);
 bool startTurn(const int16_t* pcm, size_t count, uint32_t rate);
 
 /**
+ * Fetches a stored spoken message and prepares it for playback.
+ *
+ * Used for phone messages: the server announces an id over MQTT, the audio
+ * itself arrives over HTTP because it can be long.
+ *
+ * @param ident  Message id from the broker.
+ * @return true when the server answered with audio.
+ */
+bool startSay(const char* ident);
+
+/**
  * Reads the next piece of reply audio.
  *
  * @param buffer     Destination for mono samples.

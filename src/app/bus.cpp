@@ -20,6 +20,8 @@ WiFiClient gWifi;
 PubSubClient gClient(gWifi);
 uint32_t gLastAttempt = 0;
 bool gTrying = false;
+char gAnnounce[48] = {};
+bool gHasAnnounce = false;
 
 /** Splits "0.80,60,2,255,0,0,0,0,255" into its numbers. */
 uint8_t parse(const char* payload, float out[kMaxValues]) {
@@ -86,8 +88,18 @@ void onMessage(char* topic, uint8_t* payload, unsigned int length) {
   if (slash == nullptr) {
     return;
   }
-  if (strcmp(slash + 1, "light") == 0 && strncmp(topic, prefix, 5) == 0) {
+  if (strncmp(topic, prefix, 5) != 0) {
+    return;
+  }
+  if (strcmp(slash + 1, "light") == 0) {
     onLight(payload, length);
+  } else if (strcmp(slash + 1, "say") == 0) {
+    const unsigned int take =
+        length < sizeof(gAnnounce) - 1 ? length : sizeof(gAnnounce) - 1;
+    memcpy(gAnnounce, payload, take);
+    gAnnounce[take] = 0;
+    gHasAnnounce = take > 0;
+    Serial.printf("mqtt: say %s\n", gAnnounce);
   }
 }
 
@@ -102,6 +114,8 @@ bool connectBroker() {
   snprintf(topic, sizeof(topic), "desk/%s/light", kDeviceId);
   gClient.subscribe(topic);
   Serial.printf("mqtt: %s\n", topic);
+  snprintf(topic, sizeof(topic), "desk/%s/say", kDeviceId);
+  gClient.subscribe(topic);
   return true;
 }
 
@@ -133,5 +147,14 @@ void maintain(uint32_t now) {
 }
 
 bool connected() { return gClient.connected(); }
+
+bool takeAnnounce(char* out, size_t max) {
+  if (!gHasAnnounce) {
+    return false;
+  }
+  gHasAnnounce = false;
+  snprintf(out, max, "%s", gAnnounce);
+  return true;
+}
 
 }  // namespace bus

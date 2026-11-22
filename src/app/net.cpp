@@ -343,6 +343,35 @@ bool startTurn(const int16_t* pcm, size_t count, uint32_t rate) {
   return true;
 }
 
+bool startSay(const char* ident) {
+  if (!wifiConnected() && !connectWifi(millis())) {
+    return false;
+  }
+  endTurn();
+
+  if (!gClient.connect(kServerHost, kServerPort, kConnectTimeoutMs)) {
+    Serial.println("say: connect failed");
+    return false;
+  }
+  gClient.setTimeout(kIoTimeoutMs);
+
+  char request[192];
+  const int length = snprintf(request, sizeof(request),
+                              "GET /say/%s HTTP/1.1\r\nHost: %s:%u\r\n"
+                              "Connection: close\r\n\r\n",
+                              ident, kServerHost, kServerPort);
+  gClient.write(reinterpret_cast<const uint8_t*>(request), length);
+
+  delete gReader;
+  gReader = new ChunkedReader(gClient);
+  if (!readResponseHeaders() || !readReplyWavHeader()) {
+    endTurn();
+    return false;
+  }
+  gStreaming = true;
+  return true;
+}
+
 bool readAudio(int16_t* buffer, size_t maxFrames, size_t* frames) {
   *frames = 0;
   if (!gStreaming || gReader == nullptr) {

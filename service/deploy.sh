@@ -16,6 +16,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 rsync -az --delete \
   --exclude '.env' \
   --exclude 'logs/' \
+  --exclude 'media/' \
   --exclude 'state/' \
   --exclude 'memory/' \
   --exclude 'style/' \

@@ -21,6 +21,7 @@ from fastapi.responses import HTMLResponse, Response, StreamingResponse
 
 import conv
 import llm
+import mqtt
 import prompting
 import speech
 import stt
@@ -50,6 +51,8 @@ TTS_RATE = speech.TTS_RATE
 DEFAULT_TEXT = "Hallo! Ich bin dein Schreibtisch-Begleiter."
 TTS_TIMEOUT_S = 60
 SAMPLE_RATE = speech.SAMPLE_RATE
+# Spoken messages from the phone. Runtime data, not part of the repository.
+MEDIA = Path(__file__).parent / "media"
 
 app = FastAPI(title="Desk Companion", version="0.2.0")
 
@@ -417,6 +420,86 @@ async def turn_raw(
     """
     return await run_turn(await request.body(), voice, device,
                           probe=bool(probe))
+
+
+@app.post("/say")
+async def say(voice: str = Query(default=""), device: str = Query(default=""),
+              text: str = Query(default="")) -> dict:
+    """Speaks a message on a device.
+
+    The audio is stored and announced over MQTT. The device fetches it with a
+    GET, so a long story is streamed instead of pushed through the broker.
+
+    Args:
+        voice (str): Voice key; defaults to the service default.
+        device (str): Device id.
+        text (str): What to say.
+
+    Returns:
+        dict: ``{"ok": true, "id": ...}``.
+
+    Raises:
+        HTTPException: If the text is empty or rendering fails.
+    """
+    if not text.strip():
+        raise HTTPException(status_code=400, detail="missing text")
+    key = voice or DEFAULT_VOICE
+    if key not in VOICES:
+        raise HTTPException(status_code=404, detail=f"unknown voice '{key}'")
+    dev = resolve_device(device)
+
+    edge_voice, preset_pitch = VOICES[key]
+    MEDIA.mkdir(exist_ok=True)
+    # A message is only useful until the device has played it; yesterday it
+    # does not need to stay on disk.
+    cutoff = time.time() - 86400
+    for old_file in MEDIA.glob("say-*.wav"):
+        if old_file.stat().st_mtime < cutoff:
+            old_file.unlink(missing_ok=True)
+    ident = f"say-{int(time.time() * 1000)}.wav"
+    target = MEDIA / ident
+    try:
+        render_mp3(text, edge_voice, preset_pitch, TTS_RATE,
+                   target.with_suffix(".mp3"))
+        mp3_to_wav(target.with_suffix(".mp3"), target)
+        target.with_suffix(".mp3").unlink(missing_ok=True)
+        await mqtt.announce(dev, ident)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    print(f"say[{dev}]: {len(text)} characters -> {ident}", flush=True)
+    return {"ok": True, "id": ident, "device": dev}
+
+
+@app.get("/say/{ident}")
+def say_audio(ident: str) -> StreamingResponse:
+    """Streams a stored message to a device.
+
+    Chunked on purpose: the device already decodes chunked replies for a
+    conversation, so one reader covers both.
+
+    Args:
+        ident (str): File name returned by ``POST /say``.
+
+    Returns:
+        StreamingResponse: ``audio/wav``.
+
+    Raises:
+        HTTPException: If the file does not exist.
+    """
+    path = MEDIA / Path(ident).name
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="unknown message")
+
+    async def body():
+        """Yields the file in blocks."""
+        with path.open("rb") as handle:
+            while True:
+                block = handle.read(8192)
+                if not block:
+                    break
+                yield block
+
+    return StreamingResponse(body(), media_type="audio/wav")
 
 
 @app.post("/forget")

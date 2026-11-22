@@ -18,4 +18,16 @@ void maintain(uint32_t now);
 /** True while the broker connection is up. */
 bool connected();
 
+/**
+ * Hands over a pending message id from ``desk/<id>/say``.
+ *
+ * Only the newest one is kept: two phone messages arriving during a
+ * conversation should not queue up as a backlog.
+ *
+ * @param out  Destination for the id.
+ * @param max  Capacity including the terminator.
+ * @return true when an id was waiting.
+ */
+bool takeAnnounce(char* out, size_t max);
+
 }  // namespace bus

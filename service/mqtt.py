@@ -8,7 +8,7 @@ command, moved off the loop with ``asyncio.to_thread``.
 Topics:
 
     desk/<device>/light     level,seconds,count,r,g,b,...  (1..3 colours)
-    desk/<device>/say       reserved: spoken messages from the phone
+    desk/<device>/say       id of a stored message, the device fetches the WAV
 """
 
 import asyncio
@@ -57,6 +57,16 @@ async def publish_async(topic: str, payload: str) -> None:
         payload (str): Message body.
     """
     await asyncio.to_thread(_publish, topic, payload)
+
+
+async def announce(device: str, ident: str) -> None:
+    """Tells a device to fetch and play a stored message.
+
+    Args:
+        device (str): Device id.
+        ident (str): Name of the WAV under ``media/``, fetched over HTTP.
+    """
+    await publish_async(f"desk/{device}/say", ident)
 
 
 async def set_light(device: str, colours: list[str] | str, level: float = 0.8,

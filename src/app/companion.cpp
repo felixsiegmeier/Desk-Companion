@@ -33,6 +33,7 @@ enum class State : uint8_t {
   kThinking,
   kSpeaking,
   kLatch,
+  kAnnounce,  // a message from the phone is playing
   kError,
 };
 
@@ -59,6 +60,8 @@ const char* stateName(State state) {
       return "speaking";
     case State::kLatch:
       return "latch";
+    case State::kAnnounce:
+      return "announce";
     case State::kError:
       return "error";
   }
@@ -117,7 +120,7 @@ void handlePress(uint32_t now) {
     return;
   }
   gPressEvent = false;
-  if (gState == State::kSpeaking) {
+  if (gState == State::kSpeaking || gState == State::kAnnounce) {
     net::endTurn();
     audio_out::stop();
     startListening(now);  // barge-in: cut the answer, listen again
@@ -164,8 +167,31 @@ void tick() {
   bus::maintain(now);
 
   switch (gState) {
-    case State::kIdle:
+    case State::kIdle: {
+      // A message from the phone waits here until nothing else is going on.
+      char ident[48];
+      if (bus::takeAnnounce(ident, sizeof(ident)) && net::startSay(ident)) {
+        audio_out::streamBegin(net::replyRate());
+        ui::setEmotion(ui::Emotion::kNeutral);
+        ui::setState(ui::State::kSpeaking);
+        enter(State::kAnnounce, now);
+      }
       break;
+    }
+
+    case State::kAnnounce: {
+      size_t frames = 0;
+      if (net::readAudio(gAudioBuf, kAudioFrames, &frames) && frames > 0) {
+        audio_out::streamWrite(gAudioBuf, frames);
+        ui::setLevel(audio_out::level());
+      } else {
+        net::endTurn();
+        audio_out::streamEnd();
+        ui::setLevel(0.0f);
+        toIdle(now);
+      }
+      break;
+    }
 
     case State::kListening: {
       const audio_in::Result result = audio_in::poll();
