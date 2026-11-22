@@ -74,10 +74,14 @@ void disableChannel() {
 
 /** Writes one block of silence, then switches the amplifier off. */
 void finishOutput() {
-  int16_t silence[kChunkFrames] = {};
-  size_t written = 0;
-  i2s_channel_write(gTx, silence, sizeof(silence), &written, 200);
-  disableChannel();
+  // Only write while the channel is enabled. Idle reached this twice in a row
+  // (streamEnd and stop) and each extra write logged "channel is not enabled".
+  if (gEnabled) {
+    int16_t silence[kChunkFrames] = {};
+    size_t written = 0;
+    i2s_channel_write(gTx, silence, sizeof(silence), &written, 200);
+    disableChannel();
+  }
   digitalWrite(pins::kAmpSd, LOW);
   gLevel = 0.0f;
 }

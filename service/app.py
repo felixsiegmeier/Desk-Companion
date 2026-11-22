@@ -95,7 +95,8 @@ def mp3_to_wav(mp3_path: Path, wav_path: Path) -> None:
 
     cmd = [
         SOX, str(mp3_path), "-r", str(SAMPLE_RATE), "-c", "1", "-b", "16",
-        str(wav_path), "highpass", "60", "norm", "-1",
+        str(wav_path), "highpass", "60",
+        "gain", os.environ.get("TTS_GAIN_DB", "-12"),
     ]
     result = subprocess.run(cmd, capture_output=True, timeout=TTS_TIMEOUT_S)
     if result.returncode != 0 or not wav_path.exists():

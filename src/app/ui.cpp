@@ -16,8 +16,32 @@ constexpr int32_t kEyeY = 96;
 constexpr int32_t kEyeRx = 30;
 constexpr int32_t kEyeRy = 34;
 constexpr int32_t kPupilR = 13;
+constexpr int32_t kBrowY = 48;
+constexpr int32_t kBrowHalf = 22;
 constexpr int32_t kMouthY = 172;
 constexpr int32_t kMouthHalf = 38;
+
+constexpr float kTwoPi = 6.28318530718f;
+constexpr float kBlendSeconds = 0.09f;
+
+/** One expression as a set of drawable parameters. */
+struct FaceParams {
+  float eyeOpen;     // 1.0 normal, >1 wide, <1 squint
+  float pupilX;      // pupil offset in px
+  float pupilY;
+  float browRaise;   // px, negative moves the brows down
+  float browTilt;    // px, positive raises the outer brow ends
+  float mouthCurve;  // -1 frown, 0 flat, +1 smile
+  float mouthOpen;   // 0 closed, 1 wide open
+};
+
+// The target per state. calm is the default the face returns to.
+constexpr FaceParams kCalm = {1.00f, 0.0f, 0.0f, 0.0f, 0.0f, 0.18f, 0.0f};
+constexpr FaceParams kAttentive = {1.08f, 0.0f, -1.0f, 4.0f, 3.0f, 0.10f, 0.10f};
+constexpr FaceParams kWaiting = {0.92f, 0.0f, 1.0f, -1.0f, 0.0f, 0.08f, 0.0f};
+constexpr FaceParams kPondering = {0.68f, 8.0f, -6.0f, 3.0f, 11.0f, -0.10f, 0.04f};
+constexpr FaceParams kTalking = {0.90f, 0.0f, 0.0f, 2.0f, 2.0f, 0.45f, 0.18f};
+constexpr FaceParams kSorry = {0.78f, 0.0f, 3.0f, -5.0f, -8.0f, -0.75f, 0.0f};
 
 Lcd lcd;
 lgfx::LGFX_Sprite canvas(&lcd);
@@ -27,11 +51,37 @@ Adafruit_NeoPixel strip(pins::kLedCount, pins::kLedStick,
 State gState = State::kIdle;
 float gProgress = 1.0f;
 float gLevel = 0.0f;
-uint16_t gFace = 0;
+float gMouth = 0.0f;
+FaceParams gFaceParams = kCalm;
+uint16_t gInk = 0;
 uint16_t gPupil = 0;
 uint32_t gBlinkStart = 0;
 uint32_t gNextBlink = 0;
 uint32_t gLastDraw = 0;
+uint32_t gLastFrame = 0;
+
+float clampUnit(float value) {
+  return value < 0.0f ? 0.0f : (value > 1.0f ? 1.0f : value);
+}
+
+/** Returns the face target for the current state. */
+const FaceParams& targetFor(State state) {
+  switch (state) {
+    case State::kListening:
+      return kAttentive;
+    case State::kLatch:
+      return kWaiting;
+    case State::kThinking:
+      return kPondering;
+    case State::kSpeaking:
+      return kTalking;
+    case State::kError:
+      return kSorry;
+    case State::kIdle:
+    default:
+      return kCalm;
+  }
+}
 
 /** Blink envelope, 1.0 open and 0.0 closed. */
 float blinkOpen(uint32_t now) {
@@ -44,39 +94,57 @@ float blinkOpen(uint32_t now) {
   const float phase = (now - gBlinkStart) / 150.0f;
   if (phase >= 1.0f) {
     gBlinkStart = 0;
-    gNextBlink = now + 2400 + static_cast<uint32_t>(random(0, 2600));
+    gNextBlink = now + 2200 + static_cast<uint32_t>(random(0, 2600));
     return 1.0f;
   }
   return fabsf(1.0f - 2.0f * phase);
 }
 
-void drawEye(int32_t cx, float open, int32_t pupilX, int32_t pupilY) {
+void drawEye(int32_t cx, int32_t cy, float open, int32_t pupilX,
+             int32_t pupilY) {
   const int32_t ry = static_cast<int32_t>(kEyeRy * open);
   if (ry < 3) {
-    canvas.fillRect(cx - kEyeRx, kEyeY - 1, kEyeRx * 2, 3, gFace);
+    // Fully closed: a soft lid line instead of a degenerate ellipse.
+    canvas.fillRect(cx - kEyeRx, cy - 1, kEyeRx * 2, 3, gInk);
     return;
   }
-  canvas.fillEllipse(cx, kEyeY, kEyeRx, ry, gFace);
+  canvas.fillEllipse(cx, cy, kEyeRx, ry, gInk);
   if (open >= 0.5f) {
-    canvas.fillCircle(cx + pupilX, kEyeY + pupilY, kPupilR, gPupil);
+    const int32_t limit = ry - kPupilR + 2;
+    const int32_t y = pupilY > limit ? limit : (pupilY < -limit ? -limit : pupilY);
+    canvas.fillCircle(cx + pupilX, cy + y, kPupilR, gPupil);
   }
 }
 
-void drawMouth(float curve, float open) {
+/** Draws a thick line as a row of filled circles. */
+void thickLine(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t width,
+               uint16_t color) {
+  constexpr int32_t kSteps = 18;
+  for (int32_t i = 0; i <= kSteps; ++i) {
+    const int32_t x = x0 + (x1 - x0) * i / kSteps;
+    const int32_t y = y0 + (y1 - y0) * i / kSteps;
+    canvas.fillCircle(x, y, width / 2, color);
+  }
+}
+
+void drawMouth(int32_t cy, float curve, float open) {
   if (open > 0.15f) {
-    canvas.fillEllipse(kCenter, kMouthY + static_cast<int32_t>(curve * 8.0f), 20,
-                       static_cast<int32_t>(5 + 15 * open), gFace);
+    const int32_t ry = static_cast<int32_t>(4 + 16 * open);
+    canvas.fillEllipse(kCenter, cy + static_cast<int32_t>(curve * 10.0f), 20, ry,
+                       gInk);
     return;
   }
-  const int32_t control = kMouthY + static_cast<int32_t>(curve * 52.0f);
-  constexpr int32_t kSteps = 32;
+  // Quadratic bezier: a flat control point gives a line, an offset gives a
+  // curve. This is what makes a smile without any sprite work.
+  const int32_t controlY = cy + static_cast<int32_t>(curve * 58.0f);
+  constexpr int32_t kSteps = 36;
   for (int32_t i = 0; i <= kSteps; ++i) {
     const float t = static_cast<float>(i) / kSteps;
     const float u = 1.0f - t;
     const float x = u * u * (kCenter - kMouthHalf) + 2 * u * t * kCenter +
                     t * t * (kCenter + kMouthHalf);
-    const float y = u * u * kMouthY + 2 * u * t * control + t * t * kMouthY;
-    canvas.fillCircle(static_cast<int32_t>(x), static_cast<int32_t>(y), 4, gFace);
+    const float y = u * u * cy + 2 * u * t * controlY + t * t * cy;
+    canvas.fillCircle(static_cast<int32_t>(x), static_cast<int32_t>(y), 4, gInk);
   }
 }
 
@@ -85,101 +153,174 @@ void drawLatchRing() {
   const uint16_t color = canvas.color565(0, 90, 70);
   canvas.drawArc(kCenter, kCenter, kOuter - 6, kOuter, 0, 360, color);
   if (gProgress > 0.0f) {
-    canvas.drawArc(kCenter, kCenter, kOuter - 6, kOuter, 0,
-                   gProgress * 360.0f, canvas.color565(0, 220, 140));
+    canvas.drawArc(kCenter, kCenter, kOuter - 6, kOuter, 0, gProgress * 360.0f,
+                   canvas.color565(0, 220, 140));
+  }
+}
+
+/** Sets the ink colour for this state, with a slow breath while idle. */
+void updateInk(uint32_t now) {
+  switch (gState) {
+    case State::kIdle: {
+      const float breathe = 0.5f + 0.5f * sinf(now / 1400.0f);
+      gInk = canvas.color565(70 + 100 * breathe, 100 + 100 * breathe,
+                             130 + 90 * breathe);
+      break;
+    }
+    case State::kListening:
+      gInk = canvas.color565(200, 245, 225);
+      break;
+    case State::kThinking:
+      gInk = canvas.color565(240, 228, 200);
+      break;
+    case State::kLatch:
+      gInk = canvas.color565(195, 235, 220);
+      break;
+    case State::kError:
+      gInk = canvas.color565(240, 185, 185);
+      break;
+    case State::kSpeaking:
+    default:
+      gInk = canvas.color565(215, 235, 255);
+      break;
   }
 }
 
 void drawFace(uint32_t now) {
-  canvas.fillScreen(TFT_BLACK);
+  const float dt = (now - gLastFrame) / 1000.0f;
+  gLastFrame = now;
+
+  const FaceParams& target = targetFor(gState);
+  const float k = 1.0f - expf(-dt / kBlendSeconds);
+  gFaceParams.eyeOpen += (target.eyeOpen - gFaceParams.eyeOpen) * k;
+  gFaceParams.pupilX += (target.pupilX - gFaceParams.pupilX) * k;
+  gFaceParams.pupilY += (target.pupilY - gFaceParams.pupilY) * k;
+  gFaceParams.browRaise += (target.browRaise - gFaceParams.browRaise) * k;
+  gFaceParams.browTilt += (target.browTilt - gFaceParams.browTilt) * k;
+  gFaceParams.mouthCurve += (target.mouthCurve - gFaceParams.mouthCurve) * k;
+  gFaceParams.mouthOpen += (target.mouthOpen - gFaceParams.mouthOpen) * k;
+
+  // The mouth follows the audio with a short attack so it does not flicker at
+  // speech rate, but fast enough to read as speaking.
+  const float wanted = gLevel > 0.02f ? 0.16f + gLevel * 0.80f : target.mouthOpen;
+  gMouth += (wanted - gMouth) * (1.0f - expf(-dt / 0.035f));
 
   const float blink = blinkOpen(now);
-  int32_t pupilX = 0;
-  int32_t pupilY = 0;
-  float eyeOpen = 1.0f;
-  float curve = 0.25f;
-  float mouthOpen = 0.0f;
+  const float gazeX = sinf(now / 2400.0f) * 2.5f;
+  const float gazeY = cosf(now / 3100.0f) * 1.5f;
+  const int32_t bob =
+      gState == State::kSpeaking
+          ? static_cast<int32_t>(sinf(now / 160.0f) * 1.5f)
+          : 0;
 
-  switch (gState) {
-    case State::kIdle: {
-      const float breathe = 0.5f + 0.5f * sinf(now / 1400.0f);
-      gFace = canvas.color565(60 + 120 * breathe, 90 + 120 * breathe,
-                              120 + 120 * breathe);
-      break;
-    }
-    case State::kListening:
-      eyeOpen = 1.08f;
-      curve = 0.10f;
-      mouthOpen = 0.10f;
-      break;
-    case State::kLatch:
-      eyeOpen = 0.92f;
-      curve = 0.05f;
-      drawLatchRing();
-      break;
-    case State::kThinking:
-      eyeOpen = 0.70f;
-      pupilX = 8;
-      pupilY = -6;
-      curve = -0.10f;
-      break;
-    case State::kSpeaking:
-      eyeOpen = 0.85f;
-      curve = 0.45f;
-      mouthOpen = 0.18f + gLevel * 0.75f;
-      break;
-    case State::kError:
-      eyeOpen = 0.75f;
-      curve = -0.70f;
-      break;
-  }
+  updateInk(now);
+  canvas.fillScreen(TFT_BLACK);
 
-  if (gState != State::kIdle) {
-    gFace = canvas.color565(190, 225, 255);
+  const int32_t eyeY = kEyeY + bob;
+  const int32_t pupilX = static_cast<int32_t>(gFaceParams.pupilX + gazeX);
+  const int32_t pupilY = static_cast<int32_t>(gFaceParams.pupilY + gazeY);
+  const float open = gFaceParams.eyeOpen * blink;
+  drawEye(kEyeLeft, eyeY, open, pupilX, pupilY);
+  drawEye(kEyeRight, eyeY, open, pupilX, pupilY);
+
+  const int32_t leftY = kBrowY + bob -
+                        static_cast<int32_t>(gFaceParams.browRaise +
+                                             gFaceParams.browTilt);
+  const int32_t rightY = kBrowY + bob -
+                         static_cast<int32_t>(gFaceParams.browRaise -
+                                              gFaceParams.browTilt);
+  thickLine(kEyeLeft - kBrowHalf, leftY, kEyeLeft + kBrowHalf, leftY, 5, gInk);
+  thickLine(kEyeRight - kBrowHalf, rightY, kEyeRight + kBrowHalf, rightY, 5,
+            gInk);
+
+  drawMouth(kMouthY + bob, gFaceParams.mouthCurve, gMouth);
+
+  if (gState == State::kLatch) {
+    drawLatchRing();
   }
-  drawEye(kEyeLeft, eyeOpen * blink, pupilX, pupilY);
-  drawEye(kEyeRight, eyeOpen * blink, pupilX, pupilY);
-  drawMouth(curve, mouthOpen);
   canvas.pushSprite(0, 0);
 }
 
+/** Scales a colour by a factor, for brightness without a second layer. */
+uint32_t dim(uint8_t r, uint8_t g, uint8_t b, float level) {
+  const float k = clampUnit(level);
+  return strip.Color(static_cast<uint8_t>(r * k), static_cast<uint8_t>(g * k),
+                     static_cast<uint8_t>(b * k));
+}
+
 void drawStick(uint32_t now) {
+  constexpr uint16_t kN = pins::kLedCount;
+  constexpr float kHalf = (kN - 1) * 0.5f;
   strip.clear();
+
   switch (gState) {
-    case State::kIdle:
-      strip.setPixelColor(0, strip.Color(0, 0, 6));
-      break;
-    case State::kListening:
-      for (uint16_t i = 0; i < pins::kLedCount; ++i) {
-        strip.setPixelColor(i, strip.Color(0, 120, 0));
+    case State::kIdle: {
+      // Soft warm white on every LED, with a slow wave travelling to the
+      // right. Quiet enough to ignore, alive enough to read as breathing.
+      for (uint16_t i = 0; i < kN; ++i) {
+        const float wave =
+            0.5f + 0.5f * sinf(now / 2400.0f * kTwoPi - i * 0.7f);
+        strip.setPixelColor(i, dim(255, 232, 205, 0.06f + 0.26f * wave));
       }
       break;
+    }
+    case State::kListening: {
+      // Two pulses running from the outer ends towards the middle: the row
+      // reads as a pair of ears opening. The level widens the glow.
+      const float front = fmodf(now / 260.0f, kHalf + 0.5f);
+      const float gain = 0.30f + 1.5f * clampUnit(gLevel);
+      for (uint16_t i = 0; i < kN; ++i) {
+        const float edgeRef = (i < kN / 2) ? 0.0f : static_cast<float>(kN - 1);
+        const float fromEdge = fabsf(static_cast<float>(i) - edgeRef);
+        const float glow = expf(-fabsf(fromEdge - front) * 1.1f);
+        strip.setPixelColor(i, dim(40, 220, 160, (0.12f + glow) * gain));
+      }
+      break;
+    }
     case State::kLatch: {
-      const uint16_t on = static_cast<uint16_t>(gProgress * 6);
-      for (uint16_t i = 0; i < on && i < pins::kLedCount; ++i) {
-        strip.setPixelColor(i, strip.Color(0, 70, 10));
+      // The ring on the face and the row shrink together, both ending in the
+      // middle, so the countdown reads from both distances.
+      const float lit = kHalf * clampUnit(gProgress);
+      for (uint16_t i = 0; i < kN; ++i) {
+        const bool on = fabsf(static_cast<float>(i) - kHalf) <= lit;
+        strip.setPixelColor(i, dim(0, 200, 150, on ? 0.70f : 0.10f));
       }
       break;
     }
     case State::kThinking: {
-      const uint16_t head = (now / 120) % pins::kLedCount;
-      strip.setPixelColor(head, strip.Color(200, 110, 0));
+      // A single warm dot wanders to the right and wraps: "working on it"
+      // without a spinner.
+      const float pos = fmodf(now / 140.0f, kN + 5.0f) - 2.5f;
+      for (uint16_t i = 0; i < kN; ++i) {
+        const float glow = expf(-fabsf(static_cast<float>(i) - pos) * 0.85f);
+        strip.setPixelColor(i, dim(255, 150, 40, 0.05f + glow * 0.85f));
+      }
       break;
     }
     case State::kSpeaking: {
-      const uint16_t bars = 1 + static_cast<uint16_t>(gLevel * (pins::kLedCount - 1));
-      for (uint16_t i = 0; i < bars; ++i) {
-        strip.setPixelColor(i, strip.Color(0, 40, 160));
+      // Bars growing from the middle outwards, white at the centre fading to
+      // amber at the ends. This is the output level, so the row moves with the
+      // voice.
+      const float reach = 0.55f + clampUnit(gLevel) * (kHalf + 0.4f);
+      for (uint16_t i = 0; i < kN; ++i) {
+        const float d = fabsf(static_cast<float>(i) - kHalf);
+        const float v = 1.0f - d / (reach + 0.7f);
+        if (v <= 0.0f) {
+          continue;
+        }
+        const float t = d / (kHalf + 0.001f);
+        const uint8_t r = static_cast<uint8_t>(255);
+        const uint8_t g = static_cast<uint8_t>(255 - 90 * t);
+        const uint8_t b = static_cast<uint8_t>(235 - 200 * t);
+        strip.setPixelColor(i, dim(r, g, b, 0.18f + 0.82f * v));
       }
       break;
     }
     case State::kError: {
-      const uint32_t phase = now % 1000;
-      const bool on = phase < 120 || (phase >= 240 && phase < 360);
-      if (on) {
-        for (uint16_t i = 0; i < pins::kLedCount; ++i) {
-          strip.setPixelColor(i, strip.Color(160, 0, 0));
-        }
+      const uint32_t phase = now % 1200;
+      const bool on = phase < 140 || (phase >= 280 && phase < 420);
+      for (uint16_t i = 0; i < kN; ++i) {
+        strip.setPixelColor(i, dim(220, 25, 25, on ? 1.0f : 0.10f));
       }
       break;
     }
@@ -201,7 +342,7 @@ bool begin() {
     return false;
   }
 
-  gFace = canvas.color565(190, 225, 255);
+  gInk = canvas.color565(190, 225, 255);
   gPupil = canvas.color565(8, 12, 30);
 
   strip.begin();
@@ -215,7 +356,9 @@ bool begin() {
   strip.show();
   delay(700);
 
-  gNextBlink = millis() + 2000;
+  const uint32_t now = millis();
+  gNextBlink = now + 2000;
+  gLastFrame = now;
   return true;
 }
 

@@ -162,6 +162,7 @@ void tick() {
 
     case State::kListening: {
       const audio_in::Result result = audio_in::poll();
+      ui::setLevel(audio_in::level());
       if ((now - gStateSince) % 500 < 20) {
         Serial.printf("listen %lu ms: floor %.0f rms %.0f\n",
                       static_cast<unsigned long>(now - gStateSince),
