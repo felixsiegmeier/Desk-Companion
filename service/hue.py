@@ -18,6 +18,24 @@ BASE = f"https://{BRIDGE}/api"
 VERIFY = False
 
 
+UMLAUTS = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
+
+
+def normalise(name: str) -> str:
+    """Lowercases a name and folds umlauts.
+
+    Speech recognition and the model write "kueche" while the bridge says
+    "Küche"; without folding, a room command silently misses.
+
+    Args:
+        name (str): Room or lamp name.
+
+    Returns:
+        str: Comparable form.
+    """
+    return " ".join(name.strip().lower().translate(UMLAUTS).split())
+
+
 def key() -> str:
     """Returns the application key, preferring the environment.
 
@@ -148,9 +166,9 @@ async def set_group(name: str, on: bool, brightness: int | None = None,
     except RuntimeError:
         return "Ich komme gerade nicht an die Hue-Raeume heran."
 
-    wanted = name.strip().lower()
+    wanted = normalise(name)
     matches = [(group, info) for group, info in available.items()
-               if wanted in group.lower() or group.lower() in wanted]
+               if wanted in normalise(group) or normalise(group) in wanted]
     if not matches:
         return ""
     group_name, info = matches[0]
@@ -188,9 +206,10 @@ async def set_light(name: str, on: bool, brightness: int | None = None,
     except RuntimeError:
         return "Ich komme gerade nicht an die Hue-Lichter heran."
 
-    wanted = name.strip().lower()
+    wanted = normalise(name)
     matches = [(light_name, info) for light_name, info in available.items()
-               if wanted in light_name.lower() or light_name.lower() in wanted]
+               if wanted in normalise(light_name)
+               or normalise(light_name) in wanted]
     if not matches:
         known = ", ".join(sorted(available)) or "keine"
         return f"Kein Hue-Licht namens '{name}'. Ich kenne: {known}."

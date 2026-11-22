@@ -105,7 +105,7 @@ def _sensor_for(room: str) -> str | None:
     Returns:
         str | None: The Zigbee2MQTT friendly name, or None.
     """
-    key = " ".join(room.strip().lower().split())
+    key = hue.normalise(room)
     if key in ROOMS:
         return ROOMS[key]
     for spoken, sensor in ROOMS.items():
