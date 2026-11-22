@@ -87,6 +87,20 @@ async def announce(device: str, ident: str) -> None:
     await publish_async(f"desk/{device}/say", ident)
 
 
+async def timer(device: str, seconds_left: int, total_seconds: int) -> None:
+    """Tells the device how long a timer still runs.
+
+    The device draws a ring from this; zero clears it.
+
+    Args:
+        device (str): Device id.
+        seconds_left (int): Remaining time.
+        total_seconds (int): Original duration, for the fraction.
+    """
+    await publish_async(f"desk/{device}/timer",
+                        f"{max(0, int(seconds_left))},{max(1, int(total_seconds))}")
+
+
 async def set_light(device: str, colours: list[str] | str, level: float = 0.8,
                     seconds: int = 60) -> str:
     """Sets the LED strip of a device.

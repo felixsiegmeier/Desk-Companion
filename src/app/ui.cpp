@@ -82,6 +82,9 @@ uint8_t gOverrideRgb[9] = {};
 float gOverrideLevel = 1.0f;
 uint32_t gOverrideUntil = 0;
 
+uint32_t gTimerEnd = 0;
+uint32_t gTimerTotal = 0;
+
 uint32_t gBlinkStart = 0;
 uint32_t gNextBlink = 0;
 uint32_t gLastDraw = 0;
@@ -181,6 +184,24 @@ void drawMouth(int32_t cy, float curve, float open) {
   }
 }
 
+/** Draws the timer as a thin ring that runs down; amber, no text. */
+void drawTimerRing(uint32_t now) {
+  if (gTimerEnd == 0) {
+    return;
+  }
+  const int32_t left = static_cast<int32_t>(gTimerEnd - now);
+  if (left <= 0) {
+    gTimerEnd = 0;
+    return;
+  }
+  const float fraction = gTimerTotal > 0
+                             ? static_cast<float>(left) / gTimerTotal
+                             : 0.0f;
+  constexpr int32_t kOuter = 118;
+  canvas.drawArc(kCenter, kCenter, kOuter - 2, kOuter, 0,
+                 fraction * 360.0f, canvas.color565(255, 170, 60));
+}
+
 void drawLatchRing() {
   constexpr int32_t kOuter = 116;
   const uint16_t color = canvas.color565(0, 90, 70);
@@ -271,6 +292,7 @@ void drawFace(uint32_t now) {
   if (gState == State::kLatch) {
     drawLatchRing();
   }
+  drawTimerRing(now);
   canvas.pushSprite(0, 0);
 }
 
@@ -444,6 +466,16 @@ void setEmotion(Emotion emotion) {
 void setProgress(float progress) { gProgress = progress; }
 
 void setLevel(float level) { gLevel = level; }
+
+void setTimer(uint16_t secondsLeft, uint16_t totalSeconds) {
+  if (secondsLeft == 0) {
+    gTimerEnd = 0;
+    gTimerTotal = 0;
+    return;
+  }
+  gTimerEnd = millis() + static_cast<uint32_t>(secondsLeft) * 1000UL;
+  gTimerTotal = totalSeconds > 0 ? totalSeconds : secondsLeft;
+}
 
 void setLightOverride(const uint8_t* rgb, uint8_t count, float level,
                       uint32_t ms) {

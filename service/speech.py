@@ -92,9 +92,10 @@ TOOLS = [{
     "function": {
         "name": "set_timer",
         "description": (
-            "Kuendigt nach einer Wartezeit etwas an, zum Beispiel 'in zehn "
-            "Minuten ans Essen erinnern'. Immer nur benutzen, wenn das Kind "
-            "ausdruecklich eine Erinnerung oder eine Wartezeit will."
+            "Stellt einen Timer, der nach einer Wartezeit etwas sagt, zum "
+            "Beispiel 'in zehn Minuten ans Essen erinnern'. Der Timer laeuft "
+            "auf dem Display ab. Immer nur benutzen, wenn das Kind eine "
+            "Wartezeit oder einen Wecker will."
         ),
         "parameters": {
             "type": "object",
@@ -429,12 +430,14 @@ async def execute(call: dict, device: str) -> str:
         timer = timers.add(device, str(arguments.get("text", "")),
                            int(arguments.get("seconds", 60)))
         if not timer["text"]:
-            return "Kein Text fuer die Erinnerung angegeben."
-        if timer["seconds"] < 90:
+            return "Kein Text fuer den Timer angegeben."
+        if timer["seconds"] < 120:
             when = f"{timer['seconds']} Sekunden"
         else:
             when = f"{timer['seconds'] / 60:.0f} Minuten"
-        return f"Erinnerung gesetzt: in {when} '{timer['text']}'."
+        # The ring on the display counts down from here.
+        await mqtt.timer(device, timer["seconds"], timer["seconds"])
+        return f"Timer gestellt: in {when} '{timer['text']}'."
 
     if name == "set_light":
         colours = arguments.get("colors") or arguments.get("color") or ["weiss"]

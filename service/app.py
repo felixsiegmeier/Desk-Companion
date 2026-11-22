@@ -75,8 +75,23 @@ app = FastAPI(title="Desk Companion", version="0.2.0")
 @app.on_event("startup")
 async def start_background() -> None:
     """Starts the timer check and the home sensor listener."""
-    timers.start(announce_text)
+    timers.start(announce_text, on_done=clear_timer_ring)
     home.start()
+    # Timers that survived a restart get their ring back.
+    for device in prompting.devices():
+        for timer in timers.pending(device):
+            left = max(0, int(timer["due"] - time.time()))
+            if left:
+                asyncio.create_task(mqtt.timer(device, left, timer["seconds"]))
+
+
+async def clear_timer_ring(device: str) -> None:
+    """Tells a device that its timer ring is done.
+
+    Args:
+        device (str): Device id.
+    """
+    await mqtt.timer(device, 0, 1)
 
 stt.load_env()
 

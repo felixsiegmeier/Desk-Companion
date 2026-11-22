@@ -20,6 +20,7 @@ MAX_SECONDS = 12 * 3600
 
 _timers: list[dict] = []
 _announce = None
+_on_done = None
 _task: asyncio.Task | None = None
 
 
@@ -96,16 +97,23 @@ async def _run() -> None:
                 await _announce(timer["device"], timer["text"])
             except Exception as exc:  # noqa: BLE001
                 print(f"timer[{timer['device']}]: {exc}", flush=True)
+            if _on_done is not None:
+                try:
+                    await _on_done(timer["device"])
+                except Exception:  # noqa: BLE001 - the ring is cosmetic
+                    pass
 
 
-def start(announce) -> None:
+def start(announce, on_done=None) -> None:
     """Loads the stored timers and starts the background check.
 
     Args:
         announce: Coroutine ``(device, text)`` that speaks a text.
+        on_done: Optional coroutine ``(device)`` called when one fired.
     """
-    global _announce, _task
+    global _announce, _on_done, _task
     _announce = announce
+    _on_done = on_done
     load()
     if _task is None or _task.done():
         _task = asyncio.create_task(_run())

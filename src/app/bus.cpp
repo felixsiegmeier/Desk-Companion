@@ -93,6 +93,17 @@ void onMessage(char* topic, uint8_t* payload, unsigned int length) {
   }
   if (strcmp(slash + 1, "light") == 0) {
     onLight(payload, length);
+  } else if (strcmp(slash + 1, "timer") == 0) {
+    char text[kBufferBytes] = {};
+    const unsigned int take = length < sizeof(text) - 1 ? length : sizeof(text) - 1;
+    memcpy(text, payload, take);
+    float parts[2] = {};
+    if (parse(text, parts) >= 2) {
+      const uint16_t left = parts[0] < 0 ? 0 : static_cast<uint16_t>(parts[0]);
+      const uint16_t total = parts[1] < 1 ? 1 : static_cast<uint16_t>(parts[1]);
+      Serial.printf("mqtt: timer %us of %us\n", left, total);
+      ui::setTimer(left, total);
+    }
   } else if (strcmp(slash + 1, "say") == 0) {
     const unsigned int take =
         length < sizeof(gAnnounce) - 1 ? length : sizeof(gAnnounce) - 1;
@@ -115,6 +126,8 @@ bool connectBroker() {
   gClient.subscribe(topic);
   Serial.printf("mqtt: %s\n", topic);
   snprintf(topic, sizeof(topic), "desk/%s/say", kDeviceId);
+  gClient.subscribe(topic);
+  snprintf(topic, sizeof(topic), "desk/%s/timer", kDeviceId);
   gClient.subscribe(topic);
   // A message published while the device was off would be lost: MQTT keeps
   // nothing for absent subscribers. Ask the server for one after every connect.

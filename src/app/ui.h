@@ -69,6 +69,14 @@ void setProgress(float progress);
 void setLightOverride(const uint8_t* rgb, uint8_t count, float level, uint32_t ms);
 
 /**
+ * Draws a timer ring that runs down.
+ *
+ * @param secondsLeft  Remaining time; 0 clears the ring.
+ * @param totalSeconds Original duration, for the fraction.
+ */
+void setTimer(uint16_t secondsLeft, uint16_t totalSeconds);
+
+/**
  * Sets the current audio activity, 0..1.
  *
  * The microphone level while listening, the playback level while speaking. Both
