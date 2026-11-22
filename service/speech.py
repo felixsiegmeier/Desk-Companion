@@ -115,8 +115,12 @@ MIN_SENTENCE = 28   # below this, merge with the next sentence
 MAX_SENTENCE = 220  # no punctuation for this long: cut at a comma or space
 MAX_TAG = 24        # a tag longer than this is not a tag
 MAX_ROUNDS = 2      # one tool round; a second would just add latency
+# Roughly 400 characters of German. The persona asks for two to four sentences;
+# without a hard cap the model wrote 300-400 characters, which is 20 seconds of
+# audio and feels slow even when the answer arrives quickly.
+MAX_ANSWER_TOKENS = 90
 
-_PAUSE_MS = {".": 300, "!": 380, "?": 520, "…": 450, ",": 120}
+_PAUSE_MS = {".": 220, "!": 260, "?": 380, "…": 320, ",": 100}
 _DEFAULT_PAUSE_MS = 300
 
 # The model likes to bracket a mood in the middle or at the end of a reply as
@@ -468,7 +472,7 @@ async def _speak(text: str, voice: str, pitch: str) -> AsyncIterator[bytes]:
 
 async def open_answer(user_text: str, history: list[dict], system: str,
                       device: str, voice: str, pitch: str,
-                      max_tokens: int = 320) -> tuple[str, Spoken]:
+                      max_tokens: int = MAX_ANSWER_TOKENS) -> tuple[str, Spoken]:
     """Starts the answer and reads its emotion tag.
 
     Args:
@@ -478,7 +482,7 @@ async def open_answer(user_text: str, history: list[dict], system: str,
         device (str): Device id, for tool commands.
         voice (str): Edge voice name.
         pitch (str): Pitch offset.
-        max_tokens (int): Cap on the answer length.
+        max_tokens (int): Cap on the answer length in tokens.
 
     Returns:
         tuple: The emotion name and the stream that will speak the answer.
