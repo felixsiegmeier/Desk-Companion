@@ -29,22 +29,41 @@ ROOMS = {
     "flur": "Flurfenster oben",
 }
 
+# The lights are Tasmota devices on MQTT (cmnd/.../POWER), not Zigbee. Homebridge
+# bridges the same topics to HomeKit; talking to Homebridge would mean HAP
+# pairing and encryption for the same three messages.
+LIGHTS = {
+    "kinderzimmer": {"topic": "kinderzimmer/bettlicht", "kind": "rgbw"},
+    "schlafzimmer": {"topic": "schlafzimmer/bettlicht", "kind": "dimmable"},
+    "kueche": {"topic": "kueche/schranklicht", "kind": "dimmable"},
+    "arbeitszimmer": {"topic": "arbeitszimmer/schranklicht", "kind": "dimmable"},
+}
+
 # Older than this and the reading is history, not a measurement.
 FRESH_MINUTES = 20
 STALE_HOURS = 6
 
 _lock = threading.Lock()
 _cache: dict[str, dict] = {}
+_lwt: dict[str, str] = {}
 _client: mqtt.Client | None = None
 
 
 def _on_connect(client: mqtt.Client, userdata, flags, reason_code, properties) -> None:
     """Subscribes to every device topic once the broker answers."""
     client.subscribe("zigbee2mqtt/+", qos=0)
+    # Tasmota announces itself as Online/Offline; without this a child would be
+    # told "Licht an" for a lamp that is unplugged.
+    client.subscribe("tele/+/+/LWT", qos=0)
 
 
 def _on_message(client: mqtt.Client, userdata, message: mqtt.MQTTMessage) -> None:
     """Stores the newest payload of a sensor."""
+    if message.topic.endswith("/LWT"):
+        prefix = message.topic[len("tele/"):-len("/LWT")]
+        with _lock:
+            _lwt[prefix] = message.payload.decode("utf-8", "replace")
+        return
     name = message.topic.split("/", 1)[-1]
     if name.startswith("bridge"):
         return
@@ -91,6 +110,63 @@ def _sensor_for(room: str) -> str | None:
         if spoken in key or key in spoken:
             return sensor
     return None
+
+
+def _light_for(room: str) -> tuple[str, dict] | None:
+    """Maps a spoken room name to a Tasmota light.
+
+    Args:
+        room (str): Room as the child said it.
+
+    Returns:
+        tuple[str, dict] | None: Topic prefix and description.
+    """
+    key = " ".join(room.strip().lower().split())
+    for spoken, light in LIGHTS.items():
+        if spoken in key or key in spoken:
+            return spoken, light
+    return None
+
+
+def switch_light(room: str, on: bool, colour: str = "") -> str:
+    """Switches a room light and returns a sentence for the model.
+
+    Args:
+        room (str): Room as the child said it.
+        on (bool): True to turn on, False to turn off.
+        colour (str): Optional ``r,g,b`` for the colour light.
+
+    Returns:
+        str: Confirmation or an explanation why nothing happened.
+    """
+    found = _light_for(room)
+    if found is None:
+        known = ", ".join(key.title() for key in LIGHTS)
+        return f"Fuer '{room}' habe ich kein Licht. Ich kenne: {known}."
+    spoken, light = found
+    if _client is None:
+        return "Ich komme gerade nicht an die Lichter heran."
+
+    prefix = light["topic"]
+    with _lock:
+        online = _lwt.get(prefix)
+    if online == "Offline":
+        return (f"Das Licht im {spoken.title()} ist gerade nicht erreichbar, "
+                f"das Geraet ist offline.")
+    _client.publish(f"cmnd/{prefix}/POWER", "ON" if on else "OFF")
+
+    name = spoken.title()
+    if not on:
+        return f"{name}: Licht aus."
+    if colour and light["kind"] == "rgbw":
+        try:
+            red, green, blue = (max(0, min(255, int(part)))
+                                for part in colour.split(","))
+        except ValueError:
+            return f"{name}: Licht an, aber die Farbe war unlesbar."
+        _client.publish(f"cmnd/{prefix}/Color", f"{red:02X}{green:02X}{blue:02X}")
+        return f"{name}: Licht an, Farbe #{red:02x}{green:02x}{blue:02x}."
+    return f"{name}: Licht an."
 
 
 def climate(room: str) -> str:

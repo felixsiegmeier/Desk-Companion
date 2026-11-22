@@ -175,6 +175,39 @@ TOOLS = [{
             "required": ["room"],
         },
     },
+}, {
+    "type": "function",
+    "function": {
+        "name": "set_room_light",
+        "description": (
+            "Schaltet ein Licht in einem Zimmer an oder aus. Es gibt Lichter "
+            "im Kinderzimmer, Schlafzimmer, in der Kueche und im Arbeitszimmer. "
+            "Nur benutzen, wenn das Kind ausdruecklich Licht an oder aus will."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "room": {
+                    "type": "string",
+                    "enum": ["kinderzimmer", "schlafzimmer", "kueche",
+                             "arbeitszimmer"],
+                    "description": "Zimmer",
+                },
+                "on": {
+                    "type": "boolean",
+                    "description": "true zum Anschalten, false zum Ausschalten",
+                },
+                "colour": {
+                    "type": "string",
+                    "description": (
+                        "Optional fuer das Kinderzimmer: Farbe als r,g,b, "
+                        "zum Beispiel 255,140,0"
+                    ),
+                },
+            },
+            "required": ["room", "on"],
+        },
+    },
 }]
 
 SENTENCE_END = ".!?…"
@@ -342,6 +375,13 @@ async def execute(call: dict, device: str) -> str:
         return "Fehler: die Argumente waren kein gueltiges JSON."
 
     name = call.get("name", "")
+    if name == "set_room_light":
+        return home.switch_light(
+            str(arguments.get("room", "")),
+            bool(arguments.get("on", False)),
+            str(arguments.get("colour", "")),
+        )
+
     if name == "get_weather":
         return await weather.report(str(arguments.get("when", "heute")))
 
