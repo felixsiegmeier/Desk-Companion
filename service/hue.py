@@ -1,0 +1,212 @@
+"""Philips Hue through the bridge's local API.
+
+Local on purpose: the Hue cloud API needs an account and an internet round trip
+for something that happens in the same room.
+
+The bridge only hands out an application key while its link button is pressed,
+which is a one-time setup step. The key lives in ``.env`` as ``HUE_KEY``.
+"""
+
+import os
+
+import httpx
+
+BRIDGE = os.environ.get("HUE_BRIDGE", "192.0.2.20")
+KEY = os.environ.get("HUE_KEY", "")
+BASE = f"https://{BRIDGE}/api"
+# The bridge uses a self-signed certificate; the LAN is trusted here.
+VERIFY = False
+
+
+def key() -> str:
+    """Returns the application key, preferring the environment.
+
+    Returns:
+        str: The key, empty when the bridge was never paired.
+    """
+    return os.environ.get("HUE_KEY", KEY)
+
+
+def _rgb_to_xy(red: int, green: int, blue: int) -> list[float]:
+    """Converts an sRGB colour to the CIE xy point the bridge expects.
+
+    Args:
+        red (int): 0..255.
+        green (int): 0..255.
+        blue (int): 0..255.
+
+    Returns:
+        list[float]: ``[x, y]`` in 0..1.
+    """
+    channels = []
+    for value in (red, green, blue):
+        v = max(0, min(255, int(value))) / 255.0
+        channels.append(((v + 0.055) / 1.055) ** 2.4 if v > 0.04045
+                        else v / 12.92)
+    r, g, b = channels
+    x = r * 0.664511 + g * 0.154324 + b * 0.162028
+    y = r * 0.283881 + g * 0.668433 + b * 0.047685
+    z = r * 0.000088 + g * 0.072310 + b * 0.986039
+    total = x + y + z
+    if total <= 0:
+        return [0.3127, 0.3290]  # white
+    return [round(x / total, 4), round(y / total, 4)]
+
+
+async def pair() -> str:
+    """Asks the bridge for an application key.
+
+    Must be called while the link button on the bridge is pressed.
+
+    Returns:
+        str: The key.
+
+    Raises:
+        RuntimeError: If the button was not pressed or the bridge refused.
+    """
+    async with httpx.AsyncClient(verify=VERIFY, timeout=10.0) as client:
+        response = await client.post(
+            BASE, json={"devicetype": "deskcompanion#rumpel"})
+    data = response.json()
+    if isinstance(data, list) and data and "success" in data[0]:
+        return data[0]["success"]["username"]
+    raise RuntimeError(f"hue: {data}")
+
+
+async def lights() -> dict[str, dict]:
+    """Lists the lights with their state.
+
+    Returns:
+        dict[str, dict]: Name to id, on, brightness and reachability.
+
+    Raises:
+        RuntimeError: If the bridge answers with an error.
+    """
+    token = key()
+    if not token:
+        raise RuntimeError("hue: kein Schluessel, Kopplung fehlt")
+    async with httpx.AsyncClient(verify=VERIFY, timeout=10.0) as client:
+        response = await client.get(f"{BASE}/{token}/lights")
+    data = response.json()
+    if isinstance(data, list):
+        raise RuntimeError(f"hue: {data}")
+    return {
+        entry["name"]: {
+            "id": ident,
+            "on": entry["state"].get("on"),
+            "brightness": entry["state"].get("bri"),
+            "reachable": entry["state"].get("reachable", True),
+        }
+        for ident, entry in data.items()
+    }
+
+
+async def groups() -> dict[str, dict]:
+    """Lists rooms and zones defined in the Hue app.
+
+    Returns:
+        dict[str, dict]: Name to id, on and reachability.
+
+    Raises:
+        RuntimeError: If the bridge answers with an error.
+    """
+    token = key()
+    if not token:
+        raise RuntimeError("hue: kein Schluessel, Kopplung fehlt")
+    async with httpx.AsyncClient(verify=VERIFY, timeout=10.0) as client:
+        response = await client.get(f"{BASE}/{token}/groups")
+    data = response.json()
+    if isinstance(data, list):
+        raise RuntimeError(f"hue: {data}")
+    return {
+        entry["name"]: {
+            "id": ident,
+            "on": entry["state"].get("any_on"),
+        }
+        for ident, entry in data.items()
+    }
+
+
+async def set_group(name: str, on: bool, brightness: int | None = None,
+                    colour: tuple[int, int, int] | None = None) -> str:
+    """Switches a whole room or zone.
+
+    Args:
+        name (str): Group name, matched case-insensitively by substring.
+        on (bool): True to turn on.
+        brightness (int | None): 1..254.
+        colour (tuple[int, int, int] | None): r,g,b.
+
+    Returns:
+        str: A sentence for the model.
+    """
+    token = key()
+    if not token:
+        return "Die Hue-Bridge ist noch nicht gekoppelt."
+    try:
+        available = await groups()
+    except RuntimeError:
+        return "Ich komme gerade nicht an die Hue-Raeume heran."
+
+    wanted = name.strip().lower()
+    matches = [(group, info) for group, info in available.items()
+               if wanted in group.lower() or group.lower() in wanted]
+    if not matches:
+        return ""
+    group_name, info = matches[0]
+
+    body: dict = {"on": bool(on)}
+    if on and brightness is not None:
+        body["bri"] = max(1, min(254, int(brightness)))
+    if on and colour is not None:
+        x, y = _rgb_to_xy(*colour)
+        body["xy"] = [x, y]
+
+    async with httpx.AsyncClient(verify=VERIFY, timeout=10.0) as client:
+        await client.put(f"{BASE}/{token}/groups/{info['id']}/action", json=body)
+    return f"{group_name}: {'an' if on else 'aus'}."
+
+
+async def set_light(name: str, on: bool, brightness: int | None = None,
+                    colour: tuple[int, int, int] | None = None) -> str:
+    """Switches a light by name.
+
+    Args:
+        name (str): Light name, matched case-insensitively by substring.
+        on (bool): True to turn on.
+        brightness (int | None): 1..254, only used when turning on.
+        colour (tuple[int, int, int] | None): r,g,b for colour lights.
+
+    Returns:
+        str: A sentence for the model.
+    """
+    token = key()
+    if not token:
+        return "Die Hue-Bridge ist noch nicht gekoppelt."
+    try:
+        available = await lights()
+    except RuntimeError:
+        return "Ich komme gerade nicht an die Hue-Lichter heran."
+
+    wanted = name.strip().lower()
+    matches = [(light_name, info) for light_name, info in available.items()
+               if wanted in light_name.lower() or light_name.lower() in wanted]
+    if not matches:
+        known = ", ".join(sorted(available)) or "keine"
+        return f"Kein Hue-Licht namens '{name}'. Ich kenne: {known}."
+
+    light_name, info = matches[0]
+    if not info["reachable"]:
+        return f"{light_name} ist gerade nicht erreichbar."
+
+    body: dict = {"on": bool(on)}
+    if on:
+        if brightness is not None:
+            body["bri"] = max(1, min(254, int(brightness)))
+        if colour is not None:
+            x, y = _rgb_to_xy(*colour)
+            body["xy"] = [x, y]
+
+    async with httpx.AsyncClient(verify=VERIFY, timeout=10.0) as client:
+        await client.put(f"{BASE}/{token}/lights/{info['id']}/state", json=body)
+    return f"{light_name} ist {'an' if on else 'aus'}."

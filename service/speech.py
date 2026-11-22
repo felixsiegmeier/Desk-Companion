@@ -180,18 +180,20 @@ TOOLS = [{
     "function": {
         "name": "set_room_light",
         "description": (
-            "Schaltet ein Licht in einem Zimmer an oder aus. Es gibt Lichter "
-            "im Kinderzimmer, Schlafzimmer, in der Kueche und im Arbeitszimmer. "
-            "Nur benutzen, wenn das Kind ausdruecklich Licht an oder aus will."
+            "Schaltet ein Licht in einem Zimmer an oder aus. Zimmer mit Licht: "
+            "Kinderzimmer, Schlafzimmer, Kueche, Arbeitszimmer, Wohnzimmer, "
+            "Flur, Garage. Nur benutzen, wenn das Kind ausdruecklich Licht an "
+            "oder aus will."
         ),
         "parameters": {
             "type": "object",
             "properties": {
                 "room": {
                     "type": "string",
-                    "enum": ["kinderzimmer", "schlafzimmer", "kueche",
-                             "arbeitszimmer"],
-                    "description": "Zimmer",
+                    "description": (
+                        "Zimmer oder Lampe, zum Beispiel 'Wohnzimmer' oder "
+                        "'Esstischlampe'. Im Zweifel nimm das Zimmer."
+                    ),
                 },
                 "on": {
                     "type": "boolean",
@@ -305,6 +307,25 @@ def sentence_end(buffer: str) -> int:
     return 0
 
 
+def _parse_rgb(value) -> tuple[int, int, int] | None:
+    """Parses ``"255,140,0"`` into a colour triple.
+
+    Args:
+        value: The model's colour argument, any type.
+
+    Returns:
+        tuple[int, int, int] | None: The colour, or None when unusable.
+    """
+    if not value:
+        return None
+    try:
+        red, green, blue = (int(part) for part in str(value).split(","))
+    except ValueError:
+        return None
+    return (max(0, min(255, red)), max(0, min(255, green)),
+            max(0, min(255, blue)))
+
+
 def split_tag(text: str) -> tuple[str, str]:
     """Splits a leading emotion tag off a complete answer.
 
@@ -376,10 +397,10 @@ async def execute(call: dict, device: str) -> str:
 
     name = call.get("name", "")
     if name == "set_room_light":
-        return home.switch_light(
+        return await home.switch_light(
             str(arguments.get("room", "")),
             bool(arguments.get("on", False)),
-            str(arguments.get("colour", "")),
+            _parse_rgb(arguments.get("colour")),
         )
 
     if name == "get_weather":

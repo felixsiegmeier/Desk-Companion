@@ -16,6 +16,8 @@ from datetime import datetime
 
 import paho.mqtt.client as mqtt
 
+import hue
+
 HOST = "127.0.0.1"
 PORT = 1883
 
@@ -128,17 +130,32 @@ def _light_for(room: str) -> tuple[str, dict] | None:
     return None
 
 
-def switch_light(room: str, on: bool, colour: str = "") -> str:
-    """Switches a room light and returns a sentence for the model.
+async def switch_light(room: str, on: bool,
+                       colour: tuple[int, int, int] | None = None) -> str:
+    """Switches a room light, wherever it comes from.
+
+    Order matters: a whole Hue room first (that is what a child means by "the
+    light"), then a Hue lamp by name, then the Tasmota lights. The kitchen has
+    both a Hue room and a Tasmota cupboard light; the room is the right answer.
 
     Args:
-        room (str): Room as the child said it.
+        room (str): Room or lamp as the child said it.
         on (bool): True to turn on, False to turn off.
-        colour (str): Optional ``r,g,b`` for the colour light.
+        colour (tuple[int, int, int] | None): Optional r,g,b.
 
     Returns:
         str: Confirmation or an explanation why nothing happened.
     """
+    try:
+        answer = await hue.set_group(room, on, colour=colour)
+        if answer:
+            return answer
+        answer = await hue.set_light(room, on, colour=colour)
+        if answer and not answer.startswith("Kein Hue-Licht"):
+            return answer
+    except Exception as exc:  # noqa: BLE001 - a dead bridge must not break the turn
+        print(f"home: hue: {exc}", flush=True)
+
     found = _light_for(room)
     if found is None:
         known = ", ".join(key.title() for key in LIGHTS)
@@ -159,11 +176,7 @@ def switch_light(room: str, on: bool, colour: str = "") -> str:
     if not on:
         return f"{name}: Licht aus."
     if colour and light["kind"] == "rgbw":
-        try:
-            red, green, blue = (max(0, min(255, int(part)))
-                                for part in colour.split(","))
-        except ValueError:
-            return f"{name}: Licht an, aber die Farbe war unlesbar."
+        red, green, blue = colour
         _client.publish(f"cmnd/{prefix}/Color", f"{red:02X}{green:02X}{blue:02X}")
         return f"{name}: Licht an, Farbe #{red:02x}{green:02x}{blue:02x}."
     return f"{name}: Licht an."
