@@ -65,8 +65,10 @@ TOOL_GUARD = (
     "Fragen nach draussen, das Lexikon fuer Sachfragen, bei denen du dir nicht "
     "sicher bist. Weisst du etwas sicher, antworte direkt ohne Werkzeug. Sage vorher **einen kurzen Satz**, was du tust, zum Beispiel "
     "'Moment, ich mach das Licht an.' Erst reden, dann arbeiten: sonst steht das "
-    "Kind eine Weile vor einem schweigenden Geraet. Behaupte nie, du haettest "
-    "etwas gesteuert, wenn das Werkzeug nicht geantwortet hat."
+    "Kind eine Weile vor einem schweigenden Geraet. Zaehlbar: genau ein Satz "
+    "vorher, genau ein Satz nachher, keine Rueckfrage hinterher. Kein 'ja, mache "
+    "ich' plus 'hab ich gemacht' plus 'ich melde mich'. Behaupte nie, du haettest etwas gesteuert, "
+    "wenn das Werkzeug nicht geantwortet hat."
 )
 
 WEEKDAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag",

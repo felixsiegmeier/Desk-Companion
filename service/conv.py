@@ -35,7 +35,8 @@ def _path(device: str) -> Path:
 
 def _new() -> dict:
     """Creates an empty session dict."""
-    return {"messages": [], "summary": "", "started": time.time(), "last": time.time()}
+    return {"messages": [], "summary": "", "started": time.time(),
+            "last": time.time(), "last_say": "", "said_at": 0.0}
 
 
 def _load(device: str) -> dict | None:
@@ -59,6 +60,8 @@ def _load(device: str) -> dict | None:
         "summary": data.get("summary") or "",
         "started": float(data.get("started") or time.time()),
         "last": float(data.get("last") or time.time()),
+        "last_say": data.get("last_say") or "",
+        "said_at": float(data.get("said_at") or 0.0),
     }
 
 
@@ -138,6 +141,24 @@ def add(device: str, user_text: str, reply: str) -> None:
     session = _sessions[device]
     session["messages"].append({"role": "user", "content": user_text})
     session["messages"].append({"role": "assistant", "content": reply})
+    session["last"] = time.time()
+    _save(device)
+
+
+def add_announcement(device: str, text: str) -> None:
+    """Adds something the robot said on its own to the conversation.
+
+    An announcement is not a reply to the child, but without it in the history a
+    "ja, verstanden" a second later has no referent and the model invents one.
+
+    Args:
+        device (str): Device id.
+        text (str): The spoken announcement.
+    """
+    session = _sessions.get(device)
+    if session is None or not text.strip():
+        return
+    session["messages"].append({"role": "assistant", "content": text.strip()})
     session["last"] = time.time()
     _save(device)
 

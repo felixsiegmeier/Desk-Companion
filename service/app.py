@@ -579,6 +579,7 @@ async def announce_text(dev: str, text: str, voice: str = "") -> str:
     mp3_to_wav(mp3, MEDIA / ident)
     mp3.unlink(missing_ok=True)
     add_pending(dev, ident)
+    conv.add_announcement(dev, text)
     await mqtt.announce(dev, ident)
     # Whoever is not at the desk misses it; the notice is what they can ask for.
     waiting = notices.add(dev, text)

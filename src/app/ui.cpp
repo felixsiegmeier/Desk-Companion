@@ -72,6 +72,7 @@ Emotion gEmotion = Emotion::kNeutral;
 uint32_t gEmotionSince = 0;
 float gProgress = 1.0f;
 float gLevel = 0.0f;
+float gStripLevel = 0.0f;
 float gMouth = 0.0f;
 FaceParams gFaceParams = kCalm;
 uint16_t gInk = 0;
@@ -295,17 +296,21 @@ void drawFace(uint32_t now) {
     drawLatchRing();
   }
   drawTimerRing(now);
+  // The dots keep a fixed radius and pulse in brightness. A pulsing radius
+  // snapped between 7 and 9 pixels at 30 fps, which the eye reads as flicker.
   if (gBadge > 0) {
-    // A warm dot in the upper right: a message is waiting to be asked for.
-    const float pulse = 0.75f + 0.25f * sinf(now / 700.0f * kTwoPi);
-    const int32_t radius = 6 + static_cast<int32_t>(2 * pulse);
-    canvas.fillCircle(196, 46, radius, canvas.color565(255, 190, 80));
+    const float pulse = 0.72f + 0.28f * sinf(now / 900.0f * kTwoPi);
+    canvas.fillCircle(196, 46, 7,
+                      canvas.color565(static_cast<uint8_t>(255 * pulse),
+                                       static_cast<uint8_t>(196 * pulse),
+                                       static_cast<uint8_t>(84 * pulse)));
   }
   if (gReminderBadge > 0) {
-    // A green dot in the upper left: a reminder is due soon.
-    const float pulse = 0.75f + 0.25f * sinf(now / 1100.0f * kTwoPi);
-    const int32_t radius = 6 + static_cast<int32_t>(2 * pulse);
-    canvas.fillCircle(44, 46, radius, canvas.color565(90, 230, 140));
+    const float pulse = 0.72f + 0.28f * sinf(now / 1300.0f * kTwoPi);
+    canvas.fillCircle(44, 46, 7,
+                      canvas.color565(static_cast<uint8_t>(92 * pulse),
+                                       static_cast<uint8_t>(230 * pulse),
+                                       static_cast<uint8_t>(142 * pulse)));
   }
   canvas.pushSprite(0, 0);
 }
@@ -321,6 +326,15 @@ void drawStick(uint32_t now) {
   constexpr uint16_t kN = pins::kLedCount;
   constexpr float kHalf = (kN - 1) * 0.5f;
   strip.clear();
+
+  // The raw level jumps every 30 ms chunk; driving eight LEDs straight from it
+  // reads as flicker. A short low-pass keeps the movement and loses the jitter.
+  static uint32_t lastStick = 0;
+  const float dt = lastStick == 0 ? 0.033f : (now - lastStick) / 1000.0f;
+  lastStick = now;
+  const float target = clampUnit(gLevel);
+  const float alpha = target > gStripLevel ? 0.10f : 0.045f;  // fast up, slow down
+  gStripLevel += (target - gStripLevel) * (1.0f - expf(-dt / alpha));
 
   if (gOverrideOn) {
     if (static_cast<int32_t>(now - gOverrideUntil) >= 0) {
@@ -354,7 +368,7 @@ void drawStick(uint32_t now) {
       // Two pulses running from the outer ends towards the middle: the row
       // reads as a pair of ears opening. The level widens the glow.
       const float front = fmodf(now / 260.0f, kHalf + 0.5f);
-      const float gain = 0.30f + 1.5f * clampUnit(gLevel);
+      const float gain = 0.30f + 1.5f * gStripLevel;
       for (uint16_t i = 0; i < kN; ++i) {
         const float edgeRef = (i < kN / 2) ? 0.0f : static_cast<float>(kN - 1);
         const float fromEdge = fabsf(static_cast<float>(i) - edgeRef);
@@ -387,7 +401,7 @@ void drawStick(uint32_t now) {
       // Bars growing from the middle outwards, white at the centre fading to
       // amber at the ends. This is the output level, so the row moves with the
       // voice.
-      const float reach = 0.55f + clampUnit(gLevel) * (kHalf + 0.4f);
+      const float reach = 0.55f + gStripLevel * (kHalf + 0.4f);
       for (uint16_t i = 0; i < kN; ++i) {
         const float d = fabsf(static_cast<float>(i) - kHalf);
         const float v = 1.0f - d / (reach + 0.7f);
