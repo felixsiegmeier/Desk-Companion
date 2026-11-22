@@ -82,6 +82,53 @@ def peek(device: str, min_age_s: float = 0.0) -> list[dict]:
             if now - item.get("at", 0) >= min_age_s]
 
 
+def _words(text: str) -> list[str]:
+    """Splits a text into lowercase words, punctuation dropped."""
+    cleaned = "".join(char if char.isalnum() else " " for char in text.lower())
+    return cleaned.split()
+
+
+def deliver(device: str, answer: str) -> list[dict]:
+    """Clears only the notices the answer actually passed on.
+
+    A reply that says "there are two messages waiting" without their content
+    must not clear them: the child's next question would hit an empty list.
+
+    Args:
+        device (str): Device id.
+        answer (str): What the robot said.
+
+    Returns:
+        list[dict]: The notices that were delivered and removed.
+    """
+    data = _read()
+    entries = data.get(device, [])
+    if not entries:
+        return []
+
+    said = _words(answer)
+    said_text = " ".join(said)
+    delivered, kept = [], []
+    for item in entries:
+        words = _words(item["text"])
+        distinctive = [word for word in set(words) if len(word) >= 5]
+        hits = sum(1 for word in distinctive if word in said)
+        if (item["text"].lower().strip() and
+                " ".join(words) in said_text) or hits >= 2 or any(
+                len(word) >= 6 for word in distinctive if word in said):
+            delivered.append(item)
+        else:
+            kept.append(item)
+
+    if delivered:
+        if kept:
+            data[device] = kept
+        else:
+            data.pop(device, None)
+        _write(data)
+    return delivered
+
+
 def take(device: str) -> list[dict]:
     """Returns and clears the notices of a device.
 

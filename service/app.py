@@ -429,8 +429,9 @@ async def run_turn(audio: bytes, voice: str, device: str,
                 lines = "; ".join(f"{item['ts']} Uhr: {item['text']}"
                                   for item in pending)
                 system += (f"\n\n# Wartende Meldungen\n{lines}\n"
-                           "Sage dem Kind am Ende der Antwort kurz, dass das "
-                           "noch offen war.")
+                           "Sage am Ende der Antwort, was darin steht, nicht nur "
+                           "dass etwas wartet. Ohne den Inhalt weiss das Kind "
+                           "nicht, worum es geht, und fragt umsonst nach.")
             try:
                 emotion, spoken = await speech.open_answer(
                     transcript, history_for(dev), system,
@@ -459,8 +460,10 @@ async def run_turn(audio: bytes, voice: str, device: str,
                           stt_s=round(t_stt, 2),
                           llm_s=round(t_llm - t_stt, 2))
                 if not probe:
-                    notices.take(dev)
-                    await mqtt.notice(dev, 0)
+                    # Only what the answer actually passed on; a bare "there are
+                    # messages" would otherwise lose them for the next question.
+                    notices.deliver(dev, text)
+                    await mqtt.notice(dev, notices.count(dev))
                 print(f"turn[{dev}]: stt={t_stt:.2f}s "
                       f"first={t_llm - t_stt:.2f}s | "
                       f"{transcript!r} -> {text!r}", flush=True)
