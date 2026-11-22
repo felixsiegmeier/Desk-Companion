@@ -1,0 +1,10 @@
+[Unit]
+Description=Desk Companion memory consolidation
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=pi
+WorkingDirectory=/home/user/desk-companion-service
+ExecStart=/home/user/piper-venv/bin/python consolidate.py

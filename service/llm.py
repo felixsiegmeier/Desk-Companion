@@ -1,0 +1,127 @@
+"""LLM access for the desk companion.
+
+Talks to an OpenAI-compatible endpoint (OpenCode Zen by default). Prompts come
+from disk, so behaviour is editable without touching code or the device.
+"""
+
+import os
+from pathlib import Path
+from typing import Sequence
+
+import httpx
+
+SERVICE_DIR = Path(__file__).parent
+PROMPT_FILE = SERVICE_DIR / "prompts" / "persona.md"
+
+FALLBACK_SYSTEM = (
+    "Du bist Roboter, ein kleiner freundlicher Schreibtischroboter. Antworte in "
+    "hoechstens vier kurzen deutschen Saetzen."
+)
+
+
+def endpoint() -> str:
+    """Returns the full chat-completions URL."""
+    base = os.environ.get("LLM_BASE_URL", "https://opencode.ai/zen/v1").rstrip("/")
+    return f"{base}/chat/completions"
+
+
+def _headers() -> dict:
+    """Returns the auth headers, raising if no key is configured."""
+    key = os.environ.get("LLM_API_KEY", "")
+    if not key:
+        raise RuntimeError("LLM_API_KEY is not set")
+    return {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+
+
+def _body(messages: list[dict], max_tokens: int, temperature: float) -> dict:
+    """Builds the request body with reasoning disabled."""
+    return {
+        "model": os.environ.get("LLM_MODEL", "deepseek-v4.1-flash"),
+        "messages": messages,
+        "max_tokens": max_tokens,
+        "temperature": temperature,
+        "reasoning_effort": os.environ.get("LLM_REASONING", "none"),
+        "variant": os.environ.get("LLM_VARIANT", "high"),
+    }
+
+
+async def _post(body: dict) -> str:
+    """Posts a chat request and returns the assistant content."""
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        response = await client.post(endpoint(), headers=_headers(), json=body)
+    if response.status_code != 200:
+        raise RuntimeError(f"llm {response.status_code}: {response.text[:200]}")
+    data = response.json()
+    return (data["choices"][0]["message"].get("content") or "").strip()
+
+
+async def chat(
+    user_text: str,
+    history: Sequence[dict] | None = None,
+    system: str | None = None,
+    max_tokens: int = 320,
+    temperature: float = 0.75,
+) -> str:
+    """Sends one user turn to the model and returns the reply.
+
+    Args:
+        user_text (str): What the child said, already transcribed.
+        history (Sequence[dict] | None): Previous turns.
+        system (str | None): System prompt; falls back to the persona file.
+        max_tokens (int): Hard cap on the reply length.
+        temperature (float): Sampling temperature.
+
+    Returns:
+        str: The assistant reply, stripped.
+    """
+    messages = [{"role": "system", "content": system or FALLBACK_SYSTEM}]
+    if history:
+        messages.extend(history)
+    messages.append({"role": "user", "content": user_text})
+    return await _post(_body(messages, max_tokens, temperature))
+
+
+async def complete(system: str, user: str, max_tokens: int = 400,
+                   temperature: float = 0.3) -> str:
+    """Single-shot completion with an explicit system prompt.
+
+    Args:
+        system (str): Instructions for the model.
+        user (str): The payload to work on.
+        max_tokens (int): Hard cap on the output length.
+        temperature (float): Sampling temperature.
+
+    Returns:
+        str: The model output, stripped.
+    """
+    return await _post(_body(
+        [{"role": "system", "content": system},
+         {"role": "user", "content": user}],
+        max_tokens, temperature,
+    ))
+
+
+async def summarize(messages: Sequence[dict], previous: str = "") -> str:
+    """Condenses part of a conversation into a short memory note.
+
+    Args:
+        messages (Sequence[dict]): Turns to condense.
+        previous (str): Existing summary to fold in.
+
+    Returns:
+        str: At most three sentences.
+    """
+    transcript = "\n".join(f"{m['role']}: {m['content']}" for m in messages)
+    instruction = (
+        "Fasse das folgende Gespraech in hoechstens drei kurzen deutschen "
+        "Saetzen zusammen. Nur Inhalt, keine Bewertung."
+    )
+    if previous:
+        transcript = f"Bisherige Zusammenfassung:\n{previous}\n\nNeue Teile:\n{transcript}"
+    body = _body(
+        [{"role": "system", "content": instruction},
+         {"role": "user", "content": transcript}],
+        160,
+        0.3,
+    )
+    return await _post(body)

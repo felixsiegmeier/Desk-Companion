@@ -75,5 +75,6 @@ blinking dim white.
 - [x] Button on GPIO4
 - [x] Loopback: mic to amp, button triggered
 - [x] ESP to server link (raw POST, streamed reply)
+- [x] Pi service (in `service/`, deployed with `service/deploy.sh`)
 - [ ] LED behaviour, face expressions in the firmware
 - [ ] 5 V supply for amplifier and stick

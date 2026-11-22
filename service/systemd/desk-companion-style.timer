@@ -1,0 +1,9 @@
+[Unit]
+Description=Weekly tone notes for the desk companion
+
+[Timer]
+OnCalendar=Sun 04:10
+Persistent=true
+
+[Install]
+WantedBy=timers.target

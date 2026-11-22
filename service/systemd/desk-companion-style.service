@@ -1,0 +1,10 @@
+[Unit]
+Description=Desk Companion tone notes
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=pi
+WorkingDirectory=/home/user/desk-companion-service
+ExecStart=/home/user/piper-venv/bin/python style.py --days 7

@@ -5,3 +5,10 @@
 
 # local secrets
 include/secrets.h
+
+# service runtime state and secrets
+service/.env
+service/logs/
+service/state/
+service/memory/
+service/style/

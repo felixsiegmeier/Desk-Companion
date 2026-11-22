@@ -1,0 +1,502 @@
+"""HTTP service for the desk companion.
+
+Two jobs: text to speech for the device and for scripts, and one endpoint that
+runs a full conversation turn (speech in, speech out).
+
+TTS is Edge TTS: free, no key, many voices. The reply is streamed while it is
+still being synthesised, so playback can start before the sentence is finished.
+"""
+
+import asyncio
+import os
+import shutil
+import struct
+import tempfile
+import time
+from pathlib import Path
+
+import edge_tts
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi.responses import HTMLResponse, Response, StreamingResponse
+
+import conv
+import llm
+import prompting
+import stt
+import turns
+
+VENV_BIN = Path.home() / "piper-venv" / "bin"
+EDGE_TTS = str(VENV_BIN / "edge-tts")
+SOX = shutil.which("sox") or "/usr/bin/sox"
+
+# name -> (edge voice, pitch)
+VOICES = {
+    "seraphina": ("de-DE-SeraphinaMultilingualNeural", "+30Hz"),
+    "amala": ("de-DE-AmalaNeural", "+0Hz"),
+    "amala_hoch": ("de-DE-AmalaNeural", "+20Hz"),
+    "killian": ("de-DE-KillianNeural", "+0Hz"),
+    "katja": ("de-DE-KatjaNeural", "+0Hz"),
+    "katja_hoch": ("de-DE-KatjaNeural", "+40Hz"),
+    "conrad": ("de-DE-ConradNeural", "+0Hz"),
+    "conrad_puppe": ("de-DE-ConradNeural", "+60Hz"),
+    "florian": ("de-DE-FlorianMultilingualNeural", "+50Hz"),
+}
+
+DEFAULT_VOICE = os.environ.get("COMPANION_VOICE", "seraphina")
+# Kids lose patience with slow speech; 15 % faster arrived in testing and is
+# cheap to undo from the environment.
+TTS_RATE = os.environ.get("TTS_RATE", "+10%")
+DEFAULT_TEXT = "Hallo! Ich bin dein Schreibtisch-Begleiter."
+TTS_TIMEOUT_S = 60
+SAMPLE_RATE = 22050
+
+app = FastAPI(title="Desk Companion", version="0.2.0")
+
+stt.load_env()
+
+
+def render_mp3(text: str, voice: str, pitch: str, rate: str, out_path: Path) -> None:
+    """Renders text to an MP3 file with Edge TTS.
+
+    Args:
+        text (str): The sentence to speak.
+        voice (str): Edge voice name, e.g. ``de-DE-AmalaNeural``.
+        pitch (str): Pitch offset such as ``+30Hz``.
+        rate (str): Rate offset such as ``+0%``.
+        out_path (Path): Where to write the MP3.
+
+    Raises:
+        RuntimeError: If Edge TTS fails or times out.
+    """
+    import subprocess
+
+    cmd = [
+        EDGE_TTS, "--voice", voice, "--pitch", pitch, "--rate", rate,
+        "--text", text, "--write-media", str(out_path),
+    ]
+    result = subprocess.run(cmd, capture_output=True, timeout=TTS_TIMEOUT_S)
+    if result.returncode != 0 or not out_path.exists():
+        raise RuntimeError(
+            result.stderr.decode("utf-8", "replace").strip() or "edge-tts failed"
+        )
+
+
+def mp3_to_wav(mp3_path: Path, wav_path: Path) -> None:
+    """Converts an MP3 file to 22.05 kHz mono 16-bit WAV.
+
+    Args:
+        mp3_path (Path): Source file from Edge TTS.
+        wav_path (Path): Destination file for the device.
+
+    Raises:
+        RuntimeError: If sox fails.
+    """
+    import subprocess
+
+    cmd = [
+        SOX, str(mp3_path), "-r", str(SAMPLE_RATE), "-c", "1", "-b", "16",
+        str(wav_path), "highpass", "60", "norm", "-1",
+    ]
+    result = subprocess.run(cmd, capture_output=True, timeout=TTS_TIMEOUT_S)
+    if result.returncode != 0 or not wav_path.exists():
+        raise RuntimeError(
+            result.stderr.decode("utf-8", "replace").strip() or "sox failed"
+        )
+
+
+def wav_header(rate: int = SAMPLE_RATE, channels: int = 1, bits: int = 16) -> bytes:
+    """Builds a WAV header with unknown data length for streaming.
+
+    Args:
+        rate (int): Sample rate in Hz.
+        channels (int): Channel count.
+        bits (int): Bits per sample.
+
+    Returns:
+        bytes: 44-byte header with 0xFFFFFFFF sizes.
+    """
+    block = channels * bits // 8
+    return (
+        b"RIFF" + struct.pack("<I", 0xFFFFFFFF) + b"WAVE"
+        + b"fmt " + struct.pack("<IHHIIHH", 16, 1, channels, rate,
+                                rate * block, block, bits)
+        + b"data" + struct.pack("<I", 0xFFFFFFFF)
+    )
+
+
+async def stream_reply(reply: str, key: str, started: float):
+    """Streams PCM while Edge TTS is still synthesising.
+
+    One Edge request for the whole reply, decoded by sox on the fly, so the
+    first audio arrives after the provider's setup time instead of after the
+    whole reply has been rendered.
+
+    Args:
+        reply (str): The reply text.
+        key (str): Voice key from ``VOICES``.
+        started (float): ``time.monotonic()`` when the turn began.
+
+    Yields:
+        bytes: WAV header followed by 22.05 kHz mono 16-bit PCM.
+    """
+    edge_voice, preset_pitch = VOICES[key]
+
+    sox_proc = await asyncio.create_subprocess_exec(
+        SOX, "-t", "mp3", "-", "-t", "raw", "-e", "signed-integer",
+        "-b", "16", "-r", str(SAMPLE_RATE), "-c", "1", "-",
+        "highpass", "60", "gain", os.environ.get("TTS_GAIN_DB", "-12"),
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+
+    async def pump() -> None:
+        """Feeds the MP3 stream from Edge TTS into sox."""
+        try:
+            communicate = edge_tts.Communicate(
+                reply, edge_voice, pitch=preset_pitch, rate=TTS_RATE
+            )
+            async for chunk in communicate.stream():
+                if chunk["type"] == "audio":
+                    sox_proc.stdin.write(chunk["data"])
+                    await sox_proc.stdin.drain()
+        finally:
+            sox_proc.stdin.close()
+
+    pump_task = asyncio.create_task(pump())
+    try:
+        yield wav_header()
+        first = True
+        while True:
+            block = await sox_proc.stdout.read(8192)
+            if not block:
+                break
+            if first:
+                print(f"stream: first audio at {time.monotonic() - started:.2f}s",
+                      flush=True)
+                first = False
+            yield block
+    finally:
+        pump_task.cancel()
+        if sox_proc.returncode is None:
+            sox_proc.terminate()
+
+
+def render_wav(text: str, key: str) -> bytes:
+    """Renders text to a complete WAV file.
+
+    Args:
+        text (str): What to say.
+        key (str): Voice key from ``VOICES``.
+
+    Returns:
+        bytes: The WAV file content.
+
+    Raises:
+        RuntimeError: If rendering fails.
+    """
+    edge_voice, preset_pitch = VOICES[key]
+    with tempfile.TemporaryDirectory() as tmp:
+        mp3_path = Path(tmp) / "out.mp3"
+        wav_path = Path(tmp) / "out.wav"
+        render_mp3(text, edge_voice, preset_pitch, TTS_RATE, mp3_path)
+        mp3_to_wav(mp3_path, wav_path)
+        return wav_path.read_bytes()
+
+
+@app.get("/health")
+def health() -> dict:
+    """Returns service state and the default voice."""
+    return {"ok": True, "default_voice": DEFAULT_VOICE, "voices": len(VOICES)}
+
+
+@app.get("/voices")
+def voices() -> dict:
+    """Lists every selectable voice with its Edge name and pitch."""
+    return {
+        "default": DEFAULT_VOICE,
+        "voices": {k: {"edge": v[0], "pitch": v[1]} for k, v in VOICES.items()},
+    }
+
+
+@app.get("/tts")
+def tts(
+    text: str = Query(default=DEFAULT_TEXT, max_length=2000),
+    voice: str = Query(default=""),
+    pitch: str = Query(default=""),
+    rate: str = Query(default=""),
+) -> Response:
+    """Renders text to a complete WAV file.
+
+    Args:
+        text (str): What to say.
+        voice (str): Key from ``VOICES``; defaults to the service default.
+        pitch (str): Overrides the voice preset, e.g. ``+20Hz``.
+        rate (str): Speaking rate offset, e.g. ``-5%``.
+
+    Returns:
+        Response: ``audio/wav``, 22.05 kHz mono 16-bit.
+
+    Raises:
+        HTTPException: If the voice is unknown or rendering fails.
+    """
+    key = voice or DEFAULT_VOICE
+    if key not in VOICES:
+        raise HTTPException(status_code=404, detail=f"unknown voice '{key}'")
+    edge_voice, preset_pitch = VOICES[key]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        mp3_path = Path(tmp) / "out.mp3"
+        wav_path = Path(tmp) / "out.wav"
+        try:
+            render_mp3(text, edge_voice, pitch or preset_pitch,
+                       rate or TTS_RATE, mp3_path)
+            mp3_to_wav(mp3_path, wav_path)
+            data = wav_path.read_bytes()
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    return Response(content=data, media_type="audio/wav")
+
+
+@app.post("/stt")
+async def speech_to_text(file: UploadFile = File(...)) -> dict:
+    """Transcribes an uploaded WAV file.
+
+    Args:
+        file (UploadFile): WAV from the device, 16 kHz mono expected.
+
+    Returns:
+        dict: ``{"text": ...}`` with the transcript.
+
+    Raises:
+        HTTPException: If the provider fails.
+    """
+    audio = await file.read()
+    if not audio:
+        raise HTTPException(status_code=400, detail="empty upload")
+    try:
+        text = await stt.transcribe(audio)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {"text": text, "bytes": len(audio)}
+
+
+def resolve_device(device: str) -> str:
+    """Returns a known device id, falling back to the default.
+
+    Args:
+        device (str): Requested device id, may be empty or unknown.
+
+    Returns:
+        str: A device that has a child profile on disk.
+    """
+    return device if device and prompting.known(device) else prompting.DEFAULT_DEVICE
+
+
+async def prepare(device: str) -> None:
+    """Starts or refreshes the session and compresses it when it gets long.
+
+    Args:
+        device (str): Device id.
+    """
+    _, expired = conv.get(device)
+    if expired and expired["messages"]:
+        try:
+            note = await llm.summarize(expired["messages"], expired["summary"])
+            turns.log(device, "[Sitzung beendet]", note)
+        except Exception:  # noqa: BLE001 - a lost summary must not break the turn
+            pass
+    if conv.over_budget(device):
+        dropped = conv.take_oldest(device)
+        if dropped:
+            note = await llm.summarize(dropped, conv.summary(device))
+            conv.set_summary(device, note)
+
+
+def history_for(device: str) -> list[dict]:
+    """Returns the conversation history, prefixed by its running summary.
+
+    Args:
+        device (str): Device id.
+
+    Returns:
+        list[dict]: Messages ready to be sent after the system prompt.
+    """
+    messages = list(conv.history(device))
+    if conv.summary(device):
+        messages.insert(0, {
+            "role": "system",
+            "content": "Bisheriges Gespraech, zusammengefasst: " + conv.summary(device),
+        })
+    return messages
+
+
+@app.post("/llm")
+async def language_model(payload: dict, device: str = Query(default="")) -> dict:
+    """Answers a text question without audio.
+
+    Args:
+        payload (dict): ``{"text": ...}`` and optionally ``{"history": [...]}``.
+
+    Returns:
+        dict: ``{"reply": ...}``.
+
+    Raises:
+        HTTPException: If the provider fails.
+    """
+    text = (payload or {}).get("text", "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="missing text")
+    dev = resolve_device(device)
+    await prepare(dev)
+    try:
+        reply = await llm.chat(text, history_for(dev), prompting.system_prompt(dev))
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    conv.add(dev, text, reply)
+    turns.log(dev, text, reply)
+    return {"reply": reply, "device": dev}
+
+
+async def run_turn(audio: bytes, voice: str, device: str,
+                   probe: bool = False) -> StreamingResponse:
+    """Runs one turn from raw WAV bytes.
+
+    Args:
+        audio (bytes): WAV recorded by the device.
+        voice (str): Voice key; defaults to the service default.
+        device (str): Device id, selects the child profile.
+        probe (bool): Test question; its turn goes to the probe log.
+
+    Returns:
+        StreamingResponse: WAV audio of the spoken reply.
+
+    Raises:
+        HTTPException: If a stage before the first byte fails.
+    """
+    if not audio:
+        raise HTTPException(status_code=400, detail="empty upload")
+    key = voice or DEFAULT_VOICE
+    if key not in VOICES:
+        raise HTTPException(status_code=404, detail=f"unknown voice '{key}'")
+
+    dev = resolve_device(device)
+    started = time.monotonic()
+    # The device sends 16 kHz mono 16-bit PCM behind a 44-byte header. Printing
+    # the length catches a capture that ran long or lost its beginning.
+    seconds = max(len(audio) - 44, 0) / 32000.0
+    print(f"turn: {len(audio)} bytes, {seconds:.2f} s of audio", flush=True)
+    try:
+        await prepare(dev)
+        transcript = await stt.transcribe(audio)
+        t_stt = time.monotonic() - started
+        if not transcript:
+            reply = "Ich habe dich nicht verstanden."
+        else:
+            reply = await llm.chat(transcript, history_for(dev),
+                                   prompting.system_prompt(dev))
+        t_llm = time.monotonic() - started
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    conv.add(dev, transcript, reply)
+    turns.log(dev, transcript, reply, probe=probe,
+              stt_s=round(t_stt, 2), llm_s=round(t_llm - t_stt, 2))
+    print(f"turn[{dev}]: stt={t_stt:.2f}s llm={t_llm - t_stt:.2f}s | "
+          f"{transcript!r} -> {reply!r}", flush=True)
+    return StreamingResponse(stream_reply(reply, key, started),
+                             media_type="audio/wav")
+
+
+@app.post("/turn")
+async def turn(
+    file: UploadFile = File(...),
+    voice: str = Query(default=""),
+    device: str = Query(default=""),
+) -> StreamingResponse:
+    """Runs one conversation turn from a multipart upload.
+
+    Args:
+        file (UploadFile): WAV recorded by the device.
+        voice (str): Voice key; defaults to the service default.
+        device (str): Device id.
+
+    Returns:
+        StreamingResponse: WAV audio of the spoken reply.
+    """
+    return await run_turn(await file.read(), voice, device)
+
+
+@app.post("/turn_raw")
+async def turn_raw(
+    request: Request,
+    voice: str = Query(default=""),
+    device: str = Query(default=""),
+    probe: int = Query(default=0),
+) -> StreamingResponse:
+    """Runs one conversation turn from a raw WAV body.
+
+    The device sends the WAV as the request body, which avoids building a
+    multipart request on the microcontroller.
+
+    Args:
+        request (Request): Raw HTTP request.
+        voice (str): Voice key; defaults to the service default.
+        device (str): Device id.
+        probe (int): 1 keeps the turn out of the real conversation log.
+
+    Returns:
+        StreamingResponse: WAV audio of the spoken reply.
+    """
+    return await run_turn(await request.body(), voice, device,
+                          probe=bool(probe))
+
+
+@app.post("/forget")
+def forget(device: str = Query(default="")) -> dict:
+    """Ends the current conversation of a device.
+
+    Args:
+        device (str): Device id.
+
+    Returns:
+        dict: ``{"ok": true, "device": ...}``.
+    """
+    dev = resolve_device(device)
+    conv.reset(dev)
+    print(f"session[{dev}]: cleared on request", flush=True)
+    return {"ok": True, "device": dev}
+
+
+@app.get("/", response_class=HTMLResponse)
+def index() -> str:
+    """Returns a small page to audition every voice in the browser."""
+    buttons = "".join(
+        f'<button onclick="play(\'{key}\')">{key}</button>' for key in VOICES
+    )
+    return f"""<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<title>Desk Companion Stimmen</title>
+<style>
+body{{font-family:system-ui,sans-serif;background:#111;color:#ddd;padding:2rem;max-width:40rem;margin:auto}}
+button{{font-size:1rem;padding:.5rem .9rem;margin:.25rem;border-radius:.5rem;border:1px solid #444;background:#222;color:#eee;cursor:pointer}}
+button:hover{{background:#333}}
+input{{width:100%;padding:.6rem;font-size:1rem;background:#1b1b1b;color:#eee;border:1px solid #444;border-radius:.5rem}}
+small{{color:#888}}
+</style></head><body>
+<h1>Desk Companion</h1>
+<p><small>Stimme antippen, Text wird gesprochen. Standard: {DEFAULT_VOICE}</small></p>
+<input id="text" value="{DEFAULT_TEXT}">
+<p>{buttons}<button onclick="play('')">default</button></p>
+<audio id="player" controls style="width:100%;margin-top:1rem"></audio>
+<script>
+function play(voice) {{
+  const text = document.getElementById('text').value;
+  const url = '/tts?text=' + encodeURIComponent(text) + (voice ? '&voice=' + voice : '');
+  const p = document.getElementById('player');
+  p.src = url;
+  p.play();
+}}
+</script>
+</body></html>"""

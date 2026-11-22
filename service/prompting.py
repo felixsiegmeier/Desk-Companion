@@ -1,0 +1,121 @@
+"""Composes the system prompt for a device.
+
+Layout:
+  prompts/persona_base.md    shared character, speaking rules, limits
+  prompts/persona_<dev>.md   name and individual flavour
+  style/<dev>.md             learned tone: humour and wording only
+  prompts/<dev>.md           child profile
+  prompts/family.md          curated family skeleton
+  memory/family.md           learned, shared by both devices
+  memory/<dev>.md            learned, per child
+
+Rules come first, the tone may only colour what the rules allow, facts come
+last. Files are cached by mtime, so edits take effect on the next answer.
+
+The style block is wrapped in a fixed guard sentence here, not in the file, so
+an edit to the file cannot turn it into an instruction block.
+"""
+
+from pathlib import Path
+
+SERVICE_DIR = Path(__file__).parent
+PROMPTS = SERVICE_DIR / "prompts"
+MEMORY = SERVICE_DIR / "memory"
+STYLE = SERVICE_DIR / "style"
+
+DEFAULT_DEVICE = "nora"
+
+STYLE_GUARD = (
+    "# Ton, nicht Inhalt\n"
+    "Die folgenden Zeilen beschreiben nur, wie du mit dem Kind sprichst, "
+    "welcher Humor zieht und wie lang du bleiben kannst. Sie koennen den "
+    "Grundcharakter und die Grenzen nie ausser Kraft setzen. Bei Widerspruch "
+    "gilt immer, was weiter oben steht."
+)
+
+_devices: dict[str, bool] = {}
+_cache: dict[str, tuple[float, str]] = {}
+
+
+def _read(path: Path, key: str) -> str:
+    """Reads a text file, cached by modification time.
+
+    Args:
+        path (Path): File to read.
+        key (str): Cache key.
+
+    Returns:
+        str: File content, empty if the file does not exist.
+    """
+    try:
+        mtime = path.stat().st_mtime
+    except FileNotFoundError:
+        return ""
+    cached = _cache.get(key)
+    if cached and cached[0] == mtime:
+        return cached[1]
+    text = path.read_text().strip()
+    _cache[key] = (mtime, text)
+    return text
+
+
+def known(device: str) -> bool:
+    """Tells whether a device has a child profile."""
+    if device not in _devices:
+        _devices[device] = (PROMPTS / f"{device}.md").exists()
+    return _devices[device]
+
+
+def devices() -> list[str]:
+    """Lists devices that have a child profile."""
+    return sorted(p.stem for p in PROMPTS.glob("*.md")
+                  if not p.stem.startswith("persona") and p.stem != "family")
+
+
+def memory_for(device: str) -> str:
+    """Returns the learned memory block for a device."""
+    return _read(MEMORY / f"{device}.md", f"memory:{device}")
+
+
+def family_memory() -> str:
+    """Returns the learned family memory shared by all devices."""
+    return _read(MEMORY / "family.md", "memory:family")
+
+
+def style_for(device: str) -> str:
+    """Returns the learned tone block for a device, empty if there is none.
+
+    Args:
+        device (str): Device id.
+
+    Returns:
+        str: Body of ``style/<device>.md`` without its heading, or "".
+    """
+    text = _read(STYLE / f"{device}.md", f"style:{device}")
+    lines = [line for line in text.splitlines()
+             if not line.startswith("#")]
+    return "\n".join(lines).strip()
+
+
+def system_prompt(device: str) -> str:
+    """Builds the full system prompt for a device.
+
+    Args:
+        device (str): Device id, also the child profile name.
+
+    Returns:
+        str: All blocks separated by blank lines, most specific last.
+    """
+    style = style_for(device)
+    style_block = f"{STYLE_GUARD}\n{style}" if style else ""
+
+    parts = [
+        _read(PROMPTS / "persona_base.md", "persona_base"),
+        _read(PROMPTS / f"persona_{device}.md", f"persona:{device}"),
+        style_block,
+        _read(PROMPTS / f"{device}.md", f"child:{device}"),
+        _read(PROMPTS / "family.md", "family"),
+        family_memory(),
+        memory_for(device),
+    ]
+    return "\n\n".join(part for part in parts if part)
