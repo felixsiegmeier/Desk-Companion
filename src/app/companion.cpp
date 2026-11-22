@@ -62,6 +62,7 @@ bool gRawPressed = false;
 bool gStablePressed = false;
 uint32_t gRawChangeMs = 0;
 bool gPressEvent = false;
+bool gBackToPaused = false;
 
 const char* stateName(State state) {
   switch (state) {
@@ -137,6 +138,17 @@ void handlePress(uint32_t now) {
     return;
   }
   gPressEvent = false;
+
+  if (gState == State::kPaused) {
+    // Switched off: answer with the stored sentence, never open the mic.
+    if (gPausedReady) {
+      audio_out::start(gPausedPhrase, gPausedFrames, gPausedRate);
+    } else {
+      audio_out::tone(300, 180, 0.2f);
+    }
+    return;
+  }
+
   if (gState == State::kSpeaking || gState == State::kAnnounce) {
     net::endTurn();
     audio_out::stop();
@@ -186,7 +198,7 @@ void tick() {
   // The pause switch is authoritative: it overrides whatever the device wanted
   // to do next, and it works from the phone without anyone at the desk.
   const bool wantPaused = bus::paused();
-  if (wantPaused && gState != State::kPaused) {
+  if (wantPaused && gState != State::kPaused && gState != State::kAnnounce) {
     stopCapture();
     audio_out::stop();
     net::endTurn();
@@ -241,16 +253,17 @@ void tick() {
     }
 
     case State::kPaused: {
-      if (gPressEvent) {
-        gPressEvent = false;
-        if (gPausedReady) {
-          audio_out::start(gPausedPhrase, gPausedFrames, gPausedRate);
-        } else {
-          audio_out::tone(300, 180, 0.2f);
-        }
-      }
       if (audio_out::busy()) {
         audio_out::poll();
+        break;
+      }
+      // Output still works: a message from the phone is not an input.
+      char ident[48];
+      if (bus::takeAnnounce(ident, sizeof(ident)) && net::startSay(ident)) {
+        audio_out::streamBegin(net::replyRate());
+        ui::setState(ui::State::kSpeaking);
+        gBackToPaused = true;
+        enter(State::kAnnounce, now);
       }
       break;
     }
@@ -266,6 +279,12 @@ void tick() {
         ui::setLevel(0.0f);
         // Keep the mic open for a moment: a child who answers "ja, gehört"
         // starts a normal turn, and that clears the waiting notice.
+        if (gBackToPaused) {
+          gBackToPaused = false;
+          ui::setState(ui::State::kPaused);
+          enter(State::kPaused, now);
+          break;
+        }
         startCapture(350, true);  // strict after an announcement too
         gLatchStart = now;
         ui::setState(ui::State::kLatch);
