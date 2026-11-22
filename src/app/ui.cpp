@@ -76,6 +76,13 @@ float gMouth = 0.0f;
 FaceParams gFaceParams = kCalm;
 uint16_t gInk = 0;
 uint16_t gPupil = 0;
+bool gOverrideOn = false;
+uint8_t gOverrideR = 0;
+uint8_t gOverrideG = 0;
+uint8_t gOverrideB = 0;
+float gOverrideLevel = 1.0f;
+uint32_t gOverrideUntil = 0;
+
 uint32_t gBlinkStart = 0;
 uint32_t gNextBlink = 0;
 uint32_t gLastDraw = 0;
@@ -280,6 +287,21 @@ void drawStick(uint32_t now) {
   constexpr float kHalf = (kN - 1) * 0.5f;
   strip.clear();
 
+  if (gOverrideOn) {
+    if (static_cast<int32_t>(now - gOverrideUntil) >= 0) {
+      gOverrideOn = false;
+    } else {
+      // A very slow breath keeps it from looking like a stuck pixel.
+      const float breathe = 0.88f + 0.12f * sinf(now / 1800.0f * kTwoPi);
+      for (uint16_t i = 0; i < kN; ++i) {
+        strip.setPixelColor(i, dim(gOverrideR, gOverrideG, gOverrideB,
+                                   gOverrideLevel * breathe));
+      }
+      strip.show();
+      return;
+    }
+  }
+
   switch (gState) {
     case State::kIdle: {
       // Soft warm white on every LED, with a slow wave travelling to the
@@ -421,6 +443,16 @@ void setEmotion(Emotion emotion) {
 void setProgress(float progress) { gProgress = progress; }
 
 void setLevel(float level) { gLevel = level; }
+
+void setLightOverride(uint8_t r, uint8_t g, uint8_t b, float level, uint32_t ms) {
+  gOverrideOn = true;
+  gOverrideR = r;
+  gOverrideG = g;
+  gOverrideB = b;
+  gOverrideLevel = clampUnit(level);
+  const uint32_t hold = ms == 0 ? 600000UL : ms;
+  gOverrideUntil = millis() + hold;
+}
 
 void tick(uint32_t now) {
   if (now - gLastDraw < 33) {

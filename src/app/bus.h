@@ -1,0 +1,21 @@
+// Message bus. The device subscribes to a few small commands from the home
+// server over MQTT: the light strip and later spoken messages from the phone.
+//
+// The payloads are plain CSV, not JSON. The strip command is five numbers; a
+// JSON parser on the device would cost flash and RAM for nothing.
+#pragma once
+
+#include <Arduino.h>
+
+namespace bus {
+
+/** Connects to the broker; call once from setup. */
+bool begin();
+
+/** Reconnects when needed and pumps incoming messages; call from the loop. */
+void maintain(uint32_t now);
+
+/** True while the broker connection is up. */
+bool connected();
+
+}  // namespace bus

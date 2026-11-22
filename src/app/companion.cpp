@@ -3,6 +3,7 @@
 #include <Arduino.h>
 
 #include "audio_in.h"
+#include "bus.h"
 #include "net.h"
 #include "audio_out.h"
 #include "pins.h"
@@ -145,6 +146,9 @@ bool begin() {
   if (!net::begin()) {
     Serial.println("wifi init failed, will retry");
   }
+  if (!bus::begin()) {
+    Serial.println("mqtt unavailable, will retry");
+  }
   ui::setState(ui::State::kIdle);
   enter(State::kIdle, millis());
   return true;
@@ -154,10 +158,13 @@ void tick() {
   const uint32_t now = millis();
   pollButton(now);
   handlePress(now);
+  // The link must come up even while the child is speaking into the device:
+  // maintenance only in idle meant the first press after power on had no WLAN.
+  net::maintain(now);
+  bus::maintain(now);
 
   switch (gState) {
     case State::kIdle:
-      net::maintain(now);
       break;
 
     case State::kListening: {

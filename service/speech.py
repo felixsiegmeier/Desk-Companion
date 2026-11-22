@@ -14,13 +14,21 @@ whole reply would delay the first sound until the last sentence exists;
 per sentence the first sound arrives as soon as the first sentence is written.
 Small sentences are joined with the next one because each request costs about a
 second of startup, which would otherwise leave a hole.
+
+Tools are called in the same stream. The text before a call is spoken first, so
+"Moment, ich schau nach" is audible while the lookup runs, and the answer after
+the tool result continues the same spoken reply.
 """
 
 import asyncio
+import json
 import os
 from typing import AsyncIterator
 
 import edge_tts
+
+import llm
+import mqtt
 
 SAMPLE_RATE = 22050
 TTS_RATE = os.environ.get("TTS_RATE", "+10%")
@@ -37,10 +45,41 @@ EMOTIONS = (
     "frech",
 )
 
+TOOLS = [{
+    "type": "function",
+    "function": {
+        "name": "set_light",
+        "description": (
+            "Stellt Farbe und Helligkeit der LED-Leiste unter dem Gesicht ein. "
+            "Nur benutzen, wenn das Kind Licht, Farbe oder Helligkeit erwaehnt."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "color": {
+                    "type": "string",
+                    "enum": sorted(mqtt.COLOURS),
+                    "description": "Farbe der Leiste",
+                },
+                "level": {
+                    "type": "number",
+                    "description": "Helligkeit von 0 bis 1",
+                },
+                "seconds": {
+                    "type": "integer",
+                    "description": "Wie lange die Farbe bleibt, in Sekunden",
+                },
+            },
+            "required": ["color"],
+        },
+    },
+}]
+
 SENTENCE_END = ".!?…"
 MIN_SENTENCE = 28   # below this, merge with the next sentence
 MAX_SENTENCE = 220  # no punctuation for this long: cut at a comma or space
 MAX_TAG = 24        # a tag longer than this is not a tag
+MAX_ROUNDS = 2      # one tool round; a second would just add latency
 
 _PAUSE_MS = {".": 300, "!": 380, "?": 520, "…": 450, ",": 120}
 _DEFAULT_PAUSE_MS = 300
@@ -91,6 +130,86 @@ def sentence_end(buffer: str) -> int:
     return 0
 
 
+def split_tag(text: str) -> tuple[str, str]:
+    """Splits a leading emotion tag off a complete answer.
+
+    Used by the endpoints that get the whole reply at once instead of a stream.
+
+    Args:
+        text (str): The model answer, possibly starting with ``[freude]``.
+
+    Returns:
+        tuple: The emotion name and the answer without the tag.
+    """
+    stripped = text.lstrip()
+    if stripped.startswith("[") and "]" in stripped[:MAX_TAG + 1]:
+        tag, _, rest = stripped.partition("]")
+        name = tag[1:].strip().lower()
+        # A bracket at the very start is protocol, never prose. Strip it even
+        # when the model invents a name, so nobody hears "[seufzend]" spoken.
+        return (name if name in EMOTIONS else "neutral"), rest.strip()
+    return "neutral", text.strip()
+
+
+async def read_tag(deltas) -> tuple[str, str]:
+    """Reads the emotion tag from the start of a streamed answer.
+
+    Stops as soon as the tag is known: the first characters decide, so a model
+    that forgets the tag costs no waiting time.
+
+    Args:
+        deltas: Async iterator of model text pieces.
+
+    Returns:
+        tuple: The emotion name and the text that follows the tag.
+    """
+    buffer = ""
+    while True:
+        stripped = buffer.lstrip()
+        if stripped.startswith("["):
+            if "]" in stripped:
+                tag, _, rest = stripped.partition("]")
+                name = tag[1:].strip().lower()
+                if name not in EMOTIONS:
+                    print(f"speech: unknown emotion '{name}'", flush=True)
+                return (name if name in EMOTIONS else "neutral"), rest.strip()
+            if len(stripped) > MAX_TAG:
+                return "neutral", buffer
+        elif stripped:
+            return "neutral", buffer
+
+        try:
+            buffer += await deltas.__anext__()
+        except StopAsyncIteration:
+            return "neutral", buffer
+
+
+async def execute(call: dict, device: str) -> str:
+    """Runs one tool call and returns its result for the model.
+
+    Args:
+        call (dict): ``{"id", "name", "arguments"}`` from the stream.
+        device (str): Device id, so the command reaches the right device.
+
+    Returns:
+        str: Short German result the model can use in its answer.
+    """
+    try:
+        arguments = json.loads(call.get("arguments") or "{}")
+    except json.JSONDecodeError:
+        return "Fehler: die Argumente waren kein gueltiges JSON."
+
+    name = call.get("name", "")
+    if name == "set_light":
+        return await mqtt.set_light(
+            device,
+            arguments.get("color", "weiss"),
+            arguments.get("level", 0.8),
+            arguments.get("seconds", 60),
+        )
+    return f"Unbekanntes Werkzeug: {name}."
+
+
 class Spoken:
     """Streams one answer as PCM, sentence by sentence.
 
@@ -98,17 +217,24 @@ class Spoken:
         parts (list[str]): Every sentence that was sent to the voice.
     """
 
-    def __init__(self, prefix: str, deltas, voice: str, pitch: str) -> None:
-        """Stores the start of the answer and the rest of the model stream.
+    def __init__(self, prefix: str, deltas, ledger: dict, messages: list[dict],
+                 device: str, voice: str, pitch: str) -> None:
+        """Stores the start of the answer and the open model stream.
 
         Args:
             prefix (str): Text already read from the stream, tag removed.
             deltas: Async iterator of model text pieces.
+            ledger (dict): Collects the tool calls of this round.
+            messages (list[dict]): The conversation, for a second round.
+            device (str): Device id.
             voice (str): Edge voice name.
             pitch (str): Pitch offset such as ``+30Hz``.
         """
         self._prefix = prefix
         self._deltas = deltas
+        self._ledger = ledger
+        self._messages = messages
+        self._device = device
         self._voice = voice
         self._pitch = pitch
         self.parts: list[str] = []
@@ -118,9 +244,9 @@ class Spoken:
         """Returns the answer as spoken so far."""
         return " ".join(part for part in self.parts if part)
 
-    async def sentences(self) -> AsyncIterator[str]:
+    async def _sentences(self, prefix: str, deltas) -> AsyncIterator[str]:
         """Yields complete sentences as the model writes them."""
-        buffer = self._prefix
+        buffer = prefix
         while True:
             cut = sentence_end(buffer)
             if cut:
@@ -130,7 +256,7 @@ class Spoken:
                     yield text
                 continue
             try:
-                buffer += await self._deltas.__anext__()
+                buffer += await deltas.__anext__()
             except StopAsyncIteration:
                 break
         rest = buffer.strip()
@@ -151,17 +277,82 @@ class Spoken:
             task.cancel()
 
     async def _produce(self, queue: asyncio.Queue) -> None:
-        """Synthesises every sentence in order and queues its audio."""
+        """Synthesises every sentence, calls tools, then continues the answer."""
+        prefix, deltas, ledger = self._prefix, self._deltas, self._ledger
         try:
-            async for sentence in self.sentences():
-                self.parts.append(sentence)
-                async for block in _speak(sentence, self._voice, self._pitch):
-                    await queue.put(block)
-                await queue.put(silence(pause_ms(sentence)))
+            for round_index in range(MAX_ROUNDS):
+                said: list[str] = []
+                async for sentence in self._sentences(prefix, deltas):
+                    self.parts.append(sentence)
+                    said.append(sentence)
+                    async for block in _speak(sentence, self._voice, self._pitch):
+                        await queue.put(block)
+                    await queue.put(silence(pause_ms(sentence)))
+
+                calls = ledger.get("calls") or []
+                if not calls or round_index == MAX_ROUNDS - 1:
+                    break
+
+                messages = list(self._messages)
+                messages.append({
+                    "role": "assistant",
+                    "content": " ".join(said),
+                    "tool_calls": [{
+                        "id": call["id"] or f"call_{index}",
+                        "type": "function",
+                        "function": {
+                            "name": call["name"],
+                            "arguments": call["arguments"] or "{}",
+                        },
+                    } for index, call in enumerate(calls)],
+                })
+                for index, call in enumerate(calls):
+                    result = await execute(call, self._device)
+                    print(f"tool[{self._device}]: {call['name']} -> {result}",
+                          flush=True)
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": call["id"] or f"call_{index}",
+                        "content": result,
+                    })
+
+                ledger = {"calls": []}
+                deltas = llm.stream_messages(messages, tools=TOOLS, ledger=ledger)
+                _, prefix = await read_tag(deltas)
         except Exception as exc:  # noqa: BLE001 - one bad sentence must not kill the turn
             print(f"speech: {exc}", flush=True)
         finally:
             await queue.put(None)
+
+
+class Plain:
+    """Speaks a fixed text, for answers that skip the model.
+
+    Attributes:
+        text (str): The text being spoken.
+    """
+
+    def __init__(self, text: str, voice: str, pitch: str) -> None:
+        """Stores the text and the voice to speak it with.
+
+        Args:
+            text (str): What to say.
+            voice (str): Edge voice name.
+            pitch (str): Pitch offset.
+        """
+        self._text = text
+        self._voice = voice
+        self._pitch = pitch
+
+    @property
+    def text(self) -> str:
+        """Returns the fixed text."""
+        return self._text
+
+    async def pcm(self) -> AsyncIterator[bytes]:
+        """Yields the text as 22.05 kHz mono 16-bit PCM."""
+        async for block in _speak(self._text, self._voice, self._pitch):
+            yield block
 
 
 async def _speak(text: str, voice: str, pitch: str) -> AsyncIterator[bytes]:
@@ -209,58 +400,29 @@ async def _speak(text: str, voice: str, pitch: str) -> AsyncIterator[bytes]:
             sox.terminate()
 
 
-def split_tag(text: str) -> tuple[str, str]:
-    """Splits a leading emotion tag off a complete answer.
-
-    Used by the endpoints that get the whole reply at once instead of a stream.
-
-    Args:
-        text (str): The model answer, possibly starting with ``[freude]``.
-
-    Returns:
-        tuple: The emotion name and the answer without the tag.
-    """
-    stripped = text.lstrip()
-    if stripped.startswith("[") and "]" in stripped[:MAX_TAG + 1]:
-        tag, _, rest = stripped.partition("]")
-        name = tag[1:].strip().lower()
-        # A bracket at the very start is protocol, never prose. Strip it even
-        # when the model invents a name, so nobody hears "[seufzend]" spoken.
-        return (name if name in EMOTIONS else "neutral"), rest.strip()
-    return "neutral", text.strip()
-
-
-async def open_answer(deltas, voice: str, pitch: str) -> tuple[str, Spoken]:
-    """Reads the emotion tag from the start of a streamed answer.
-
-    Stops as soon as the tag is known: the first characters decide, so a model
-    that forgets the tag costs no waiting time.
+async def open_answer(user_text: str, history: list[dict], system: str,
+                      device: str, voice: str, pitch: str,
+                      max_tokens: int = 320) -> tuple[str, Spoken]:
+    """Starts the answer and reads its emotion tag.
 
     Args:
-        deltas: Async iterator of model text pieces.
+        user_text (str): What the child said.
+        history (list[dict]): Previous turns of this session.
+        system (str): Composed system prompt.
+        device (str): Device id, for tool commands.
         voice (str): Edge voice name.
         pitch (str): Pitch offset.
+        max_tokens (int): Cap on the answer length.
 
     Returns:
         tuple: The emotion name and the stream that will speak the answer.
     """
-    buffer = ""
-    while True:
-        stripped = buffer.lstrip()
-        if stripped.startswith("["):
-            if "]" in stripped:
-                tag, _, rest = stripped.partition("]")
-                name = tag[1:].strip().lower()
-                if name not in EMOTIONS:
-                    print(f"speech: unknown emotion '{name}'", flush=True)
-                return (name if name in EMOTIONS else "neutral"), Spoken(
-                    rest.strip(), deltas, voice, pitch)
-            if len(stripped) > MAX_TAG:
-                return "neutral", Spoken(buffer, deltas, voice, pitch)
-        elif stripped:
-            return "neutral", Spoken(buffer, deltas, voice, pitch)
+    messages = [{"role": "system", "content": system}]
+    messages.extend(history)
+    messages.append({"role": "user", "content": user_text})
 
-        try:
-            buffer += await deltas.__anext__()
-        except StopAsyncIteration:
-            return "neutral", Spoken(buffer, deltas, voice, pitch)
+    ledger: dict = {"calls": []}
+    deltas = llm.stream_messages(messages, max_tokens=max_tokens, tools=TOOLS,
+                                 ledger=ledger)
+    emotion, prefix = await read_tag(deltas)
+    return emotion, Spoken(prefix, deltas, ledger, messages, device, voice, pitch)

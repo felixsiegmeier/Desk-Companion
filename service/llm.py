@@ -82,21 +82,25 @@ async def chat(
     return await _post(_body(messages, max_tokens, temperature))
 
 
-async def stream_chat(
-    user_text: str,
-    history: Sequence[dict] | None = None,
-    system: str | None = None,
+async def stream_messages(
+    messages: Sequence[dict],
     max_tokens: int = 320,
     temperature: float = 0.75,
+    tools: list | None = None,
+    ledger: dict | None = None,
 ):
-    """Streams one user turn and yields the answer in pieces.
+    """Streams a prepared conversation and collects tool calls.
+
+    Tool calls arrive in the same stream as the text, so the spoken part can be
+    handed to the voice while the call is still being assembled. The assembled
+    calls land in ``ledger["calls"]``; the caller decides what to do with them.
 
     Args:
-        user_text (str): What the child said, already transcribed.
-        history (Sequence[dict] | None): Previous turns.
-        system (str | None): System prompt; falls back to the persona file.
+        messages (Sequence[dict]): System prompt, history and the new turn.
         max_tokens (int): Hard cap on the reply length.
         temperature (float): Sampling temperature.
+        tools (list | None): Tool definitions in OpenAI format.
+        ledger (dict | None): Receives ``{"calls": [...]}`` after the stream.
 
     Yields:
         str: Text pieces as the model produces them.
@@ -104,13 +108,12 @@ async def stream_chat(
     Raises:
         RuntimeError: If the provider answers with an error status.
     """
-    messages = [{"role": "system", "content": system or FALLBACK_SYSTEM}]
-    if history:
-        messages.extend(history)
-    messages.append({"role": "user", "content": user_text})
-
-    body = _body(messages, max_tokens, temperature)
+    body = _body(list(messages), max_tokens, temperature)
     body["stream"] = True
+    if tools:
+        body["tools"] = tools
+
+    calls: dict[int, dict] = {}
     async with httpx.AsyncClient(timeout=60.0) as client:
         async with client.stream("POST", endpoint(), headers=_headers(),
                                  json=body) as response:
@@ -132,9 +135,55 @@ async def stream_chat(
                 choices = chunk.get("choices") or []
                 if not choices:
                     continue
-                piece = (choices[0].get("delta") or {}).get("content") or ""
+                delta = choices[0].get("delta") or {}
+                for call in delta.get("tool_calls") or []:
+                    entry = calls.setdefault(
+                        call.get("index", 0),
+                        {"id": "", "name": "", "arguments": ""},
+                    )
+                    if call.get("id"):
+                        entry["id"] = call["id"]
+                    function = call.get("function") or {}
+                    entry["name"] += function.get("name") or ""
+                    entry["arguments"] += function.get("arguments") or ""
+                piece = delta.get("content") or ""
                 if piece:
                     yield piece
+
+    if ledger is not None:
+        ledger["calls"] = [calls[key] for key in sorted(calls) if calls[key]["name"]]
+
+
+async def stream_chat(
+    user_text: str,
+    history: Sequence[dict] | None = None,
+    system: str | None = None,
+    max_tokens: int = 320,
+    temperature: float = 0.75,
+    tools: list | None = None,
+    ledger: dict | None = None,
+):
+    """Streams one user turn and yields the answer in pieces.
+
+    Args:
+        user_text (str): What the child said, already transcribed.
+        history (Sequence[dict] | None): Previous turns.
+        system (str | None): System prompt; falls back to the persona file.
+        max_tokens (int): Hard cap on the reply length.
+        temperature (float): Sampling temperature.
+        tools (list | None): Tool definitions in OpenAI format.
+        ledger (dict | None): Receives the tool calls after the stream.
+
+    Yields:
+        str: Text pieces as the model produces them.
+    """
+    messages = [{"role": "system", "content": system or FALLBACK_SYSTEM}]
+    if history:
+        messages.extend(history)
+    messages.append({"role": "user", "content": user_text})
+    async for piece in stream_messages(messages, max_tokens, temperature, tools,
+                                       ledger):
+        yield piece
 
 
 async def complete(system: str, user: str, max_tokens: int = 400,

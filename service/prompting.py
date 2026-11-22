@@ -34,6 +34,16 @@ FORMAT_GUARD = (
     "Eine Stimmung pro Antwort."
 )
 
+TOOL_GUARD = (
+    "# Werkzeuge\n"
+    "Du kannst die LED-Leiste unter deinem Gesicht steuern (Farbe, Helligkeit, "
+    "Dauer). Wenn das Kind Licht, Farbe oder Helligkeit erwaehnt, benutze das "
+    "Werkzeug. Sage vorher **einen kurzen Satz**, was du tust, zum Beispiel "
+    "'Moment, ich mach das Licht an.' Erst reden, dann arbeiten: sonst steht das "
+    "Kind eine Weile vor einem schweigenden Geraet. Behaupte nie, du haettest "
+    "etwas gesteuert, wenn das Werkzeug nicht geantwortet hat."
+)
+
 STYLE_GUARD = (
     "# Ton, nicht Inhalt\n"
     "Die folgenden Zeilen beschreiben nur, wie du mit dem Kind sprichst, "
@@ -126,6 +136,7 @@ def system_prompt(device: str) -> str:
         _read(PROMPTS / "family.md", "family"),
         family_memory(),
         memory_for(device),
+        TOOL_GUARD,
         FORMAT_GUARD,
     ]
     return "\n\n".join(part for part in parts if part)

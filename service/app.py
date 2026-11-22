@@ -303,18 +303,6 @@ async def language_model(payload: dict, device: str = Query(default="")) -> dict
     return {"reply": reply, "device": dev}
 
 
-async def _single(text: str):
-    """Yields a fixed text once, for answers that skip the model.
-
-    Args:
-        text (str): What to say.
-
-    Yields:
-        str: The text.
-    """
-    yield text
-
-
 async def run_turn(audio: bytes, voice: str, device: str,
                    probe: bool = False) -> StreamingResponse:
     """Runs one turn from raw WAV bytes.
@@ -355,12 +343,13 @@ async def run_turn(audio: bytes, voice: str, device: str,
         t_stt = time.monotonic() - started
         if not transcript:
             transcript = ""
-            deltas = _single("Ich habe dich nicht verstanden.")
+            emotion = "neutral"
+            spoken = speech.Plain("Ich habe dich nicht verstanden.",
+                                  edge_voice, preset_pitch)
         else:
-            deltas = llm.stream_chat(transcript, history_for(dev),
-                                     prompting.system_prompt(dev))
-        emotion, spoken = await speech.open_answer(deltas, edge_voice,
-                                                   preset_pitch)
+            emotion, spoken = await speech.open_answer(
+                transcript, history_for(dev), prompting.system_prompt(dev),
+                dev, edge_voice, preset_pitch)
         t_llm = time.monotonic() - started
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=str(exc)) from exc

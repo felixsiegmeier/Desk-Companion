@@ -17,6 +17,9 @@ constexpr uint32_t kIoTimeoutMs = 5000;
 // Before the first byte the server is still doing STT and the LLM. A slow
 // speech service answered in 25 s; five seconds dropped the whole turn.
 constexpr uint32_t kHeaderTimeoutMs = 30000;
+// A button press right after power on used to fail: the link was not up yet and
+// nothing waited for it. Five seconds of patience beats "turn failed".
+constexpr uint32_t kWaitWifiMs = 5000;
 constexpr size_t kSendChunkBytes = 4096;
 
 WiFiClient gClient;
@@ -268,14 +271,28 @@ bool readReplyWavHeader() {
 
 }  // namespace
 
-bool begin() { return connectWifi(millis()); }
+bool begin() {
+  // Without this the first attempt was swallowed by the reconnect interval and
+  // the link only came up five seconds later.
+  gLastAttempt = millis() - kReconnectIntervalMs;
+  return connectWifi(millis());
+}
 
 bool wifiConnected() { return WiFi.status() == WL_CONNECTED; }
 
 void maintain(uint32_t now) { connectWifi(now); }
 
 bool startTurn(const int16_t* pcm, size_t count, uint32_t rate) {
-  if (!wifiConnected() && !connectWifi(millis())) {
+  if (!wifiConnected()) {
+    const uint32_t deadline = millis() + kWaitWifiMs;
+    Serial.println("http: waiting for wifi");
+    while (!wifiConnected() && static_cast<int32_t>(deadline - millis()) > 0) {
+      connectWifi(millis());
+      delay(50);
+    }
+  }
+  if (!wifiConnected()) {
+    Serial.println("http: no wifi");
     return false;
   }
   endTurn();
