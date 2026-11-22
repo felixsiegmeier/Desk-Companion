@@ -22,6 +22,7 @@ uint32_t gLastAttempt = 0;
 bool gTrying = false;
 char gAnnounce[48] = {};
 bool gHasAnnounce = false;
+bool gPaused = false;
 
 /** Splits "0.80,60,2,255,0,0,0,0,255" into its numbers. */
 uint8_t parse(const char* payload, float out[kMaxValues]) {
@@ -93,6 +94,12 @@ void onMessage(char* topic, uint8_t* payload, unsigned int length) {
   }
   if (strcmp(slash + 1, "light") == 0) {
     onLight(payload, length);
+  } else if (strcmp(slash + 1, "pause") == 0) {
+    char text[kBufferBytes] = {};
+    const unsigned int take = length < sizeof(text) - 1 ? length : sizeof(text) - 1;
+    memcpy(text, payload, take);
+    gPaused = atoi(text) != 0;
+    Serial.printf("mqtt: pause %d\n", gPaused ? 1 : 0);
   } else if (strcmp(slash + 1, "reminder") == 0) {
     char text[kBufferBytes] = {};
     const unsigned int take = length < sizeof(text) - 1 ? length : sizeof(text) - 1;
@@ -147,6 +154,8 @@ bool connectBroker() {
   gClient.subscribe(topic);
   snprintf(topic, sizeof(topic), "desk/%s/reminder", kDeviceId);
   gClient.subscribe(topic);
+  snprintf(topic, sizeof(topic), "desk/%s/pause", kDeviceId);
+  gClient.subscribe(topic);
   // A message published while the device was off would be lost: MQTT keeps
   // nothing for absent subscribers. Ask the server for one after every connect.
   snprintf(gAnnounce, sizeof(gAnnounce), "pending");
@@ -182,6 +191,8 @@ void maintain(uint32_t now) {
 }
 
 bool connected() { return gClient.connected(); }
+
+bool paused() { return gPaused; }
 
 bool takeAnnounce(char* out, size_t max) {
   if (!gHasAnnounce) {

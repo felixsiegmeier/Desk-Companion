@@ -29,6 +29,10 @@ int16_t* gPhrase = nullptr;
 size_t gPhraseFrames = 0;
 uint32_t gPhraseRate = 22050;
 bool gPhraseReady = false;
+int16_t* gPausedPhrase = nullptr;
+size_t gPausedFrames = 0;
+uint32_t gPausedRate = 22050;
+bool gPausedReady = false;
 uint32_t gPhraseAttempt = 0;
 constexpr uint32_t kErrorMs = 2000;
 constexpr uint32_t kDebounceMs = 40;
@@ -43,6 +47,7 @@ enum class State : uint8_t {
   kThinking,
   kSpeaking,
   kLatch,
+  kPaused,    // switched off from the phone
   kAnnounce,  // a message from the phone is playing
   kError,
 };
@@ -70,6 +75,8 @@ const char* stateName(State state) {
       return "speaking";
     case State::kLatch:
       return "latch";
+    case State::kPaused:
+      return "paused";
     case State::kAnnounce:
       return "announce";
     case State::kError:
@@ -176,13 +183,31 @@ void tick() {
   net::maintain(now);
   bus::maintain(now);
 
+  // The pause switch is authoritative: it overrides whatever the device wanted
+  // to do next, and it works from the phone without anyone at the desk.
+  const bool wantPaused = bus::paused();
+  if (wantPaused && gState != State::kPaused) {
+    stopCapture();
+    audio_out::stop();
+    net::endTurn();
+    ui::setState(ui::State::kPaused);
+    enter(State::kPaused, now);
+  } else if (!wantPaused && gState == State::kPaused) {
+    Serial.println("state: awake");
+    toIdle(now);
+  }
+
   switch (gState) {
     case State::kIdle: {
-      if (!gPhraseReady && net::wifiConnected() &&
+      if (!(gPhraseReady && gPausedReady) && net::wifiConnected() &&
           now - gPhraseAttempt > kPhraseRetryMs) {
         gPhraseAttempt = now;
         if (gPhrase == nullptr) {
           gPhrase = static_cast<int16_t*>(heap_caps_malloc(
+              kPhraseSeconds * 22050 * sizeof(int16_t), MALLOC_CAP_SPIRAM));
+        }
+        if (gPausedPhrase == nullptr) {
+          gPausedPhrase = static_cast<int16_t*>(heap_caps_malloc(
               kPhraseSeconds * 22050 * sizeof(int16_t), MALLOC_CAP_SPIRAM));
         }
         if (gPhrase != nullptr &&
@@ -194,6 +219,14 @@ void tick() {
                         static_cast<unsigned>(gPhraseFrames),
                         static_cast<unsigned>(gPhraseRate));
         }
+        if (gPausedPhrase != nullptr &&
+            net::fetchPhrase("/phrase/paused", gPausedPhrase,
+                             kPhraseSeconds * 22050, &gPausedFrames,
+                             &gPausedRate)) {
+          gPausedReady = true;
+          Serial.printf("paused phrase ready: %u frames\n",
+                        static_cast<unsigned>(gPausedFrames));
+        }
       }
 
       // A message from the phone waits here until nothing else is going on.
@@ -203,6 +236,21 @@ void tick() {
         ui::setEmotion(ui::Emotion::kNeutral);
         ui::setState(ui::State::kSpeaking);
         enter(State::kAnnounce, now);
+      }
+      break;
+    }
+
+    case State::kPaused: {
+      if (gPressEvent) {
+        gPressEvent = false;
+        if (gPausedReady) {
+          audio_out::start(gPausedPhrase, gPausedFrames, gPausedRate);
+        } else {
+          audio_out::tone(300, 180, 0.2f);
+        }
+      }
+      if (audio_out::busy()) {
+        audio_out::poll();
       }
       break;
     }

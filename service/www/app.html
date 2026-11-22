@@ -21,6 +21,7 @@
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em;
        color: var(--dim); margin: 24px 0 8px; font-weight: 600; }
   .card { background: var(--card); border-radius: 16px; padding: 14px; }
+  button.off { background: #7a2b2b; color: #ffe9e9; }
   button {
     font: inherit; color: var(--ink); background: #2a3145; border: 0;
     border-radius: 12px; padding: 12px 16px; min-height: 48px;
@@ -67,6 +68,15 @@
   <button data-dev="mika">Mika</button>
 </div>
 
+<h2>Gerät</h2>
+<div class="card">
+  <button id="pause" style="width:100%">Roboter ist an</button>
+  <div class="muted" style="margin-top:8px" id="pausehint">
+    Aus schaltet die Eingaben ab: Tastendruck und Sprache bekommen nur noch
+    einen kurzen Satz statt einer Antwort.
+  </div>
+</div>
+
 <h2>Sagen</h2>
 <div class="card">
   <textarea id="text" placeholder="Was soll Roboter sagen?"></textarea>
@@ -111,6 +121,32 @@ const colours = {
   violett: '#aa50ff', rosa: '#ff6eb4'
 };
 let device = 'nora';
+let paused = false;
+
+async function refreshPause() {
+  try {
+    const res = await fetch(`/pause?device=${device}`);
+    const data = await res.json();
+    setPause(data.paused);
+  } catch (err) {
+    /* offline: leave the button as it is */
+  }
+}
+
+function setPause(value) {
+  paused = value;
+  const button = document.getElementById('pause');
+  button.textContent = paused ? 'Roboter ist aus' : 'Roboter ist an';
+  button.classList.toggle('off', paused);
+}
+
+document.getElementById('pause').onclick = async () => {
+  const res = await fetch(`/pause?device=${device}&on=${paused ? 0 : 1}`,
+                          { method: 'POST' });
+  const data = await res.json();
+  setPause(data.paused);
+  toast(data.paused ? 'Eingaben gesperrt' : 'Wieder an');
+};
 
 const toast = (msg) => {
   const el = document.getElementById('toast');
@@ -123,6 +159,7 @@ document.getElementById('devices').addEventListener('click', (e) => {
   if (!btn) return;
   device = btn.dataset.dev;
   for (const b of document.querySelectorAll('#devices button')) b.classList.toggle('on', b === btn);
+  refreshPause();
 });
 
 async function say(text) {
@@ -152,6 +189,8 @@ for (const [name, hex] of Object.entries(colours)) {
   };
   sw.appendChild(dot);
 }
+
+refreshPause();
 
 document.getElementById('apply').onclick = async () => {
   const hex = document.getElementById('picker').value;

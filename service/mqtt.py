@@ -123,6 +123,16 @@ async def reminders_soon(device: str, count: int) -> None:
     await publish_async(f"desk/{device}/reminder", str(max(0, int(count))))
 
 
+async def paused(device: str, on: bool) -> None:
+    """Tells a device whether it should stay silent.
+
+    Args:
+        device (str): Device id.
+        on (bool): True to pause.
+    """
+    await publish_async(f"desk/{device}/pause", "1" if on else "0")
+
+
 async def set_light(device: str, colours: list[str] | str, level: float = 0.8,
                     seconds: int = 60) -> str:
     """Sets the LED strip of a device.

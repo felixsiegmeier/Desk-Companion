@@ -43,6 +43,8 @@ constexpr FaceParams kWaiting = {0.92f, 0.0f, 1.0f, -1.0f, 0.0f, 0.08f, 0.0f};
 constexpr FaceParams kPondering = {0.68f, 8.0f, -6.0f, 3.0f, 11.0f, -0.10f, 0.04f};
 constexpr FaceParams kTalking = {0.90f, 0.0f, 0.0f, 2.0f, 2.0f, 0.45f, 0.18f};
 constexpr FaceParams kSorry = {0.78f, 0.0f, 3.0f, -5.0f, -8.0f, -0.75f, 0.0f};
+// Switched off from the phone: asleep, not broken.
+constexpr FaceParams kAsleep = {0.06f, 0.0f, 2.0f, -2.0f, 0.0f, 0.05f, 0.0f};
 
 // One expression per emotion, in the order of ui::Emotion. Taken from the face
 // experiments: they read well at 240 px without eyebrows drawn twice.
@@ -114,6 +116,8 @@ const FaceParams& targetFor(State state, uint32_t now) {
       return kPondering;
     case State::kSpeaking:
       return kTalking;
+    case State::kPaused:
+      return kAsleep;
     case State::kError:
       return kSorry;
     case State::kIdle:
@@ -232,6 +236,9 @@ void updateInk(uint32_t now) {
       break;
     case State::kLatch:
       gInk = canvas.color565(195, 235, 220);
+      break;
+    case State::kPaused:
+      gInk = canvas.color565(55, 65, 82);
       break;
     case State::kError:
       gInk = canvas.color565(240, 185, 185);
@@ -416,6 +423,9 @@ void drawStick(uint32_t now) {
       }
       break;
     }
+    case State::kPaused:
+      // Off means dark: no strip at all, the face is dim enough on its own.
+      break;
     case State::kError: {
       const uint32_t phase = now % 1200;
       const bool on = phase < 140 || (phase >= 280 && phase < 420);

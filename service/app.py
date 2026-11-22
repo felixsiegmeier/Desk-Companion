@@ -27,6 +27,7 @@ import json
 
 import mqtt
 import notices
+import paused as pause_state
 import prompting
 import reminders
 import speech
@@ -57,11 +58,13 @@ DEFAULT_VOICE = os.environ.get("COMPANION_VOICE", "seraphina")
 # cheap to undo from the environment.
 TTS_RATE = speech.TTS_RATE
 DEFAULT_TEXT = "Hallo! Ich bin dein Schreibtisch-Begleiter."
-# Loaded by the device at boot and played when the server cannot be reached.
-PHRASE_OFFLINE = (
-    "Ich komme gerade nicht an meinen Kopf heran. "
-    "Frag bitte Mama oder Papa."
-)
+# Loaded by the device at boot, so they work when nothing else does.
+PHRASES = {
+    "offline": ("Ich komme gerade nicht an meinen Kopf heran. "
+                "Frag bitte Mama oder Papa."),
+    "paused": ("Ich bin gerade ausgeschaltet. Frag Mama oder Papa, wenn ich "
+               "wieder an soll."),
+}
 TTS_TIMEOUT_S = 60
 SAMPLE_RATE = speech.SAMPLE_RATE
 # Spoken messages from the phone. Runtime data, not part of the repository.
@@ -77,6 +80,7 @@ app = FastAPI(title="Desk Companion", version="0.2.0")
 @app.on_event("startup")
 async def start_background() -> None:
     """Starts the timer check and the home sensor listener."""
+    pause_state.load()
     timers.start(timer_fired, on_done=clear_timer_ring)
     reminders.start(announce_text, publish_soon)
     home.start()
@@ -90,6 +94,7 @@ async def start_background() -> None:
         # before a restart would otherwise stay lit forever.
         asyncio.create_task(mqtt.notice(device, notices.count(device)))
         asyncio.create_task(mqtt.reminders_soon(device, reminders.soon_count(device)))
+        asyncio.create_task(mqtt.paused(device, pause_state.is_paused(device)))
 
 
 async def publish_soon(device: str, count: int) -> None:
@@ -728,22 +733,32 @@ def say_audio(ident: str) -> StreamingResponse:
     return StreamingResponse(body(), media_type="audio/wav")
 
 
-@app.get("/phrase/offline")
-def phrase_offline() -> StreamingResponse:
-    """Returns the sentence the device speaks when the server is gone.
+@app.get("/phrase/{name}")
+def phrase(name: str) -> StreamingResponse:
+    """Returns a fixed sentence the device keeps in memory.
 
-    Rendered once and kept on disk, because the device asks for it at boot and
-    plays it exactly when nothing else works.
+    Rendered once and kept on disk: the device asks for these at boot and plays
+    them exactly when nothing else works.
+
+    Args:
+        name (str): ``offline`` or ``paused``.
 
     Returns:
         StreamingResponse: ``audio/wav``, chunked like every other stream.
+
+    Raises:
+        HTTPException: If the name is not one of the known phrases.
     """
-    path = MEDIA / "phrase-offline.wav"
+    text = PHRASES.get(name)
+    if text is None:
+        raise HTTPException(status_code=404, detail="unknown phrase")
+
+    path = MEDIA / f"phrase-{name}.wav"
     if not path.exists():
         MEDIA.mkdir(exist_ok=True)
         edge_voice, preset_pitch = VOICES[DEFAULT_VOICE]
-        mp3 = MEDIA / "phrase-offline.mp3"
-        render_mp3(PHRASE_OFFLINE, edge_voice, preset_pitch, TTS_RATE, mp3)
+        mp3 = MEDIA / f"phrase-{name}.mp3"
+        render_mp3(text, edge_voice, preset_pitch, TTS_RATE, mp3)
         mp3_to_wav(mp3, path)
         mp3.unlink(missing_ok=True)
 
@@ -836,6 +851,39 @@ async def say_audio(file: UploadFile = File(...),
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     print(f"say[{dev}]: recording {len(raw)} bytes -> {ident}", flush=True)
     return {"ok": True, "id": ident, "device": dev}
+
+
+@app.post("/pause")
+async def set_pause(device: str = Query(default=""),
+                    on: int = Query(default=1)) -> dict:
+    """Pauses or wakes a device.
+
+    Args:
+        device (str): Device id.
+        on (int): 1 to pause, 0 to wake.
+
+    Returns:
+        dict: ``{"ok": true, "paused": ...}``.
+    """
+    dev = resolve_device(device)
+    state = pause_state.set_paused(dev, bool(on))
+    await mqtt.paused(dev, state)
+    print(f"pause[{dev}]: {'an' if state else 'aus'}", flush=True)
+    return {"ok": True, "device": dev, "paused": state}
+
+
+@app.get("/pause")
+def get_pause(device: str = Query(default="")) -> dict:
+    """Returns whether a device is paused.
+
+    Args:
+        device (str): Device id.
+
+    Returns:
+        dict: ``{"paused": ...}``.
+    """
+    dev = resolve_device(device)
+    return {"device": dev, "paused": pause_state.is_paused(dev)}
 
 
 @app.post("/forget")

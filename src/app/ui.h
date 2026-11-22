@@ -20,6 +20,7 @@ enum class State : uint8_t {
   kLatch,
   kThinking,
   kSpeaking,
+  kPaused,
   kError,
 };
 

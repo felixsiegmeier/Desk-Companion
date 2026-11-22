@@ -18,6 +18,9 @@ void maintain(uint32_t now);
 /** True while the broker connection is up. */
 bool connected();
 
+/** Tells whether the device was switched off from the phone. */
+bool paused();
+
 /**
  * Hands over a pending message id from ``desk/<id>/say``.
  *
