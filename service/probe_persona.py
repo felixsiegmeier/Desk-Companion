@@ -5,6 +5,7 @@ from pathlib import Path
 
 import llm
 import prompting
+import speech
 import stt
 
 QUESTIONS = [
@@ -26,12 +27,13 @@ FLAGS = ("schreibtisch", "roboter", "display", "lautsprecher", "maschine", "gera
 async def main() -> None:
     system = prompting.system_prompt("nora")
     for question in QUESTIONS:
-        reply = await llm.chat(question, None, system)
+        answer = await llm.chat(question, None, system)
+        emotion, reply = speech.split_tag(answer)
         hits = [word for word in FLAGS if word in reply.lower()]
         mark = ", ".join(hits) if hits else "sauber"
         print(f"Q: {question}")
         print(f"A: {reply}")
-        print(f"   -> {mark}\n", flush=True)
+        print(f"   -> {emotion}, {mark}\n", flush=True)
 
 
 if __name__ == "__main__":

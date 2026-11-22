@@ -2,6 +2,7 @@
 
 #include <Adafruit_NeoPixel.h>
 #include <math.h>
+#include <strings.h>
 
 #include "lcd.h"
 #include "pins.h"
@@ -43,12 +44,32 @@ constexpr FaceParams kPondering = {0.68f, 8.0f, -6.0f, 3.0f, 11.0f, -0.10f, 0.04
 constexpr FaceParams kTalking = {0.90f, 0.0f, 0.0f, 2.0f, 2.0f, 0.45f, 0.18f};
 constexpr FaceParams kSorry = {0.78f, 0.0f, 3.0f, -5.0f, -8.0f, -0.75f, 0.0f};
 
+// One expression per emotion, in the order of ui::Emotion. Taken from the face
+// experiments: they read well at 240 px without eyebrows drawn twice.
+constexpr FaceParams kMoods[] = {
+    /* neutral      */ {1.00f, 0.0f, 0.0f, 0.0f, 0.0f, 0.15f, 0.0f},
+    /* freude       */ {0.72f, 0.0f, -1.0f, 6.0f, 5.0f, 0.95f, 0.0f},
+    /* neugierig    */ {1.00f, 5.0f, -4.0f, 2.0f, 11.0f, 0.30f, 0.10f},
+    /* ueberrascht  */ {1.14f, 0.0f, 0.0f, 9.0f, 0.0f, 0.05f, 0.70f},
+    /* nachdenklich */ {0.68f, 8.0f, -7.0f, 3.0f, 12.0f, -0.10f, 0.05f},
+    /* traurig      */ {0.80f, 0.0f, 3.0f, -3.0f, -10.0f, -0.85f, 0.0f},
+    /* frech        */ {0.80f, -3.0f, 0.0f, 4.0f, -4.0f, 0.65f, 0.05f},
+};
+
+constexpr uint32_t kMoodHoldMs = 4000;
+
+const char* const kEmotionNames[] = {"neutral", "freude", "neugierig",
+                                     "ueberrascht", "nachdenklich", "traurig",
+                                     "frech"};
+
 Lcd lcd;
 lgfx::LGFX_Sprite canvas(&lcd);
 Adafruit_NeoPixel strip(pins::kLedCount, pins::kLedStick,
                         NEO_GRB + NEO_KHZ800);
 
 State gState = State::kIdle;
+Emotion gEmotion = Emotion::kNeutral;
+uint32_t gEmotionSince = 0;
 float gProgress = 1.0f;
 float gLevel = 0.0f;
 float gMouth = 0.0f;
@@ -64,8 +85,14 @@ float clampUnit(float value) {
   return value < 0.0f ? 0.0f : (value > 1.0f ? 1.0f : value);
 }
 
-/** Returns the face target for the current state. */
-const FaceParams& targetFor(State state) {
+/** Returns the face target for the current state and mood. */
+const FaceParams& targetFor(State state, uint32_t now) {
+  const bool moody =
+      state == State::kSpeaking ||
+      (state == State::kIdle && now - gEmotionSince < kMoodHoldMs);
+  if (moody) {
+    return kMoods[static_cast<uint8_t>(gEmotion)];
+  }
   switch (state) {
     case State::kListening:
       return kAttentive;
@@ -190,7 +217,7 @@ void drawFace(uint32_t now) {
   const float dt = (now - gLastFrame) / 1000.0f;
   gLastFrame = now;
 
-  const FaceParams& target = targetFor(gState);
+  const FaceParams& target = targetFor(gState, now);
   const float k = 1.0f - expf(-dt / kBlendSeconds);
   gFaceParams.eyeOpen += (target.eyeOpen - gFaceParams.eyeOpen) * k;
   gFaceParams.pupilX += (target.pupilX - gFaceParams.pupilX) * k;
@@ -359,6 +386,7 @@ bool begin() {
   const uint32_t now = millis();
   gNextBlink = now + 2000;
   gLastFrame = now;
+  gEmotionSince = now - kMoodHoldMs;  // start calm, no mood from the last boot
   return true;
 }
 
@@ -367,6 +395,27 @@ void setState(State state) {
   if (state == State::kLatch) {
     gProgress = 1.0f;
   }
+  if (state == State::kIdle) {
+    // The mood of the last answer lingers a moment, then the face calms down.
+    gEmotionSince = millis();
+  }
+}
+
+Emotion emotionFromName(const char* name) {
+  if (name == nullptr || name[0] == 0) {
+    return Emotion::kNeutral;
+  }
+  for (uint8_t i = 0; i < sizeof(kEmotionNames) / sizeof(kEmotionNames[0]); ++i) {
+    if (strcasecmp(name, kEmotionNames[i]) == 0) {
+      return static_cast<Emotion>(i);
+    }
+  }
+  return Emotion::kNeutral;
+}
+
+void setEmotion(Emotion emotion) {
+  gEmotion = emotion;
+  gEmotionSince = millis();
 }
 
 void setProgress(float progress) { gProgress = progress; }

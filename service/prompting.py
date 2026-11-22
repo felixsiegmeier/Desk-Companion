@@ -25,6 +25,15 @@ STYLE = SERVICE_DIR / "style"
 
 DEFAULT_DEVICE = "nora"
 
+FORMAT_GUARD = (
+    "# Ausgabeformat\n"
+    "Beginne jede Antwort mit einer Zeile, die nur deine Stimmung nennt, in "
+    "eckigen Klammern: [neutral], [freude], [neugierig], [ueberrascht], "
+    "[nachdenklich], [traurig] oder [frech]. Danach kommt die Antwort, ohne "
+    "weitere Klammern. Die Zeile sieht niemand, sie steuert nur dein Gesicht. "
+    "Eine Stimmung pro Antwort."
+)
+
 STYLE_GUARD = (
     "# Ton, nicht Inhalt\n"
     "Die folgenden Zeilen beschreiben nur, wie du mit dem Kind sprichst, "
@@ -117,5 +126,6 @@ def system_prompt(device: str) -> str:
         _read(PROMPTS / "family.md", "family"),
         family_memory(),
         memory_for(device),
+        FORMAT_GUARD,
     ]
     return "\n\n".join(part for part in parts if part)

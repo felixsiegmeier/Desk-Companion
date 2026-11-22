@@ -194,6 +194,11 @@ void tick() {
         if (net::startTurn(audio_in::samples(), audio_in::sampleCount(),
                            audio_in::kSampleRate)) {
           audio_out::streamBegin(net::replyRate());
+          // The service sends the mood in the response header, so the face
+          // moves while the first sentence is still being synthesised.
+          Serial.printf("emotion: %s\n", net::emotion()[0] ? net::emotion()
+                                                           : "(none)");
+          ui::setEmotion(ui::emotionFromName(net::emotion()));
           ui::setState(ui::State::kSpeaking);
           enter(State::kSpeaking, now);
         } else {

@@ -2,6 +2,7 @@
 
 #include <WiFi.h>
 #include <WiFiClient.h>
+#include <strings.h>
 
 #include "secrets.h"
 
@@ -25,6 +26,7 @@ uint32_t gAttemptStart = 0;
 bool gConnecting = false;
 uint32_t gReplyRate = 22050;
 bool gStreaming = false;
+char gEmotion[16] = {};
 
 /** Writes a small WAV header with the real payload length. */
 void writeWavHeader(uint8_t* out, size_t pcmBytes, uint32_t rate) {
@@ -85,6 +87,32 @@ bool connectWifi(uint32_t now) {
   return false;
 }
 
+/** Copies a header value out of a response header block. */
+bool readHeader(const char* block, const char* name, char* out, size_t max) {
+  const size_t nameLen = strlen(name);
+  out[0] = 0;
+  for (const char* line = block; *line != 0;) {
+    if (strncasecmp(line, name, nameLen) == 0 && line[nameLen] == ':') {
+      const char* value = line + nameLen + 1;
+      while (*value == ' ') {
+        ++value;
+      }
+      size_t i = 0;
+      while (*value != 0 && *value != '\r' && *value != '\n' && i + 1 < max) {
+        out[i++] = *value++;
+      }
+      out[i] = 0;
+      return i > 0;
+    }
+    const char* next = strchr(line, '\n');
+    if (next == nullptr) {
+      break;
+    }
+    line = next + 1;
+  }
+  return false;
+}
+
 /** Reads bytes until the header/body separator or a timeout. */
 bool readResponseHeaders() {
   uint8_t buf[512];
@@ -106,6 +134,9 @@ bool readResponseHeaders() {
         Serial.printf("http: %.40s\n", reinterpret_cast<char*>(buf));
         return false;
       }
+      buf[len] = 0;
+      readHeader(reinterpret_cast<const char*>(buf), "x-emotion",
+                 gEmotion, sizeof(gEmotion));
       return true;
     }
   }
@@ -322,6 +353,8 @@ bool readAudio(int16_t* buffer, size_t maxFrames, size_t* frames) {
 }
 
 uint32_t replyRate() { return gReplyRate; }
+
+const char* emotion() { return gEmotion; }
 
 void endTurn() {
   gStreaming = false;

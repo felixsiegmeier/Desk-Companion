@@ -40,6 +40,13 @@ bool readAudio(int16_t* buffer, size_t maxFrames, size_t* frames);
 /** Sample rate of the reply, parsed from its WAV header. */
 uint32_t replyRate();
 
+/**
+ * Returns the emotion the server sent in the ``X-Emotion`` header.
+ *
+ * Empty when the header was missing, which the firmware shows as neutral.
+ */
+const char* emotion();
+
 /** Closes the connection. */
 void endTurn();
 

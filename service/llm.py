@@ -4,6 +4,7 @@ Talks to an OpenAI-compatible endpoint (OpenCode Zen by default). Prompts come
 from disk, so behaviour is editable without touching code or the device.
 """
 
+import json
 import os
 from pathlib import Path
 from typing import Sequence
@@ -79,6 +80,61 @@ async def chat(
         messages.extend(history)
     messages.append({"role": "user", "content": user_text})
     return await _post(_body(messages, max_tokens, temperature))
+
+
+async def stream_chat(
+    user_text: str,
+    history: Sequence[dict] | None = None,
+    system: str | None = None,
+    max_tokens: int = 320,
+    temperature: float = 0.75,
+):
+    """Streams one user turn and yields the answer in pieces.
+
+    Args:
+        user_text (str): What the child said, already transcribed.
+        history (Sequence[dict] | None): Previous turns.
+        system (str | None): System prompt; falls back to the persona file.
+        max_tokens (int): Hard cap on the reply length.
+        temperature (float): Sampling temperature.
+
+    Yields:
+        str: Text pieces as the model produces them.
+
+    Raises:
+        RuntimeError: If the provider answers with an error status.
+    """
+    messages = [{"role": "system", "content": system or FALLBACK_SYSTEM}]
+    if history:
+        messages.extend(history)
+    messages.append({"role": "user", "content": user_text})
+
+    body = _body(messages, max_tokens, temperature)
+    body["stream"] = True
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        async with client.stream("POST", endpoint(), headers=_headers(),
+                                 json=body) as response:
+            if response.status_code != 200:
+                detail = (await response.aread()).decode("utf-8", "replace")
+                raise RuntimeError(f"llm {response.status_code}: {detail[:200]}")
+            async for line in response.aiter_lines():
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                if not data:
+                    continue
+                try:
+                    chunk = json.loads(data)
+                except json.JSONDecodeError:
+                    continue
+                choices = chunk.get("choices") or []
+                if not choices:
+                    continue
+                piece = (choices[0].get("delta") or {}).get("content") or ""
+                if piece:
+                    yield piece
 
 
 async def complete(system: str, user: str, max_tokens: int = 400,

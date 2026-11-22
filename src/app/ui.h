@@ -23,6 +23,28 @@ enum class State : uint8_t {
   kError,
 };
 
+/** Moods the service can send with a reply, ordered as in ``speech.EMOTIONS``. */
+enum class Emotion : uint8_t {
+  kNeutral,
+  kFreude,
+  kNeugierig,
+  kUeberrascht,
+  kNachdenklich,
+  kTraurig,
+  kFrech,
+};
+
+/** Maps the ``X-Emotion`` header to a mood; unknown names become neutral. */
+Emotion emotionFromName(const char* name);
+
+/**
+ * Sets the mood shown while speaking and for a few seconds afterwards.
+ *
+ * The state still wins for listening, thinking, latch and error: those carry
+ * information the child needs, the mood is decoration.
+ */
+void setEmotion(Emotion emotion);
+
 /** Prepares display and LED strip. */
 bool begin();
 

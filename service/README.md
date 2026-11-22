@@ -59,5 +59,10 @@ up.
 | `POST /turn_raw?device=nora` | WAV, 16 kHz mono | WAV, 22.05 kHz mono, streamed |
 | `POST /forget?device=nora` | – | ends the conversation, deletes its state |
 
+The reply carries `X-Emotion: freude` (one of `neutral`, `freude`, `neugierig`,
+`ueberrascht`, `nachdenklich`, `traurig`, `frech`). It is a response header
+because it is known before the first audio byte: the device moves its face while
+the first sentence is still being synthesised.
+
 `?probe=1` keeps a test turn out of the real log. It does stay in the
 conversation, which is what makes memory testable — call `/forget` afterwards.

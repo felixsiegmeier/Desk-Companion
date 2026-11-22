@@ -22,6 +22,7 @@ from fastapi.responses import HTMLResponse, Response, StreamingResponse
 import conv
 import llm
 import prompting
+import speech
 import stt
 import turns
 
@@ -45,10 +46,10 @@ VOICES = {
 DEFAULT_VOICE = os.environ.get("COMPANION_VOICE", "seraphina")
 # Kids lose patience with slow speech; 15 % faster arrived in testing and is
 # cheap to undo from the environment.
-TTS_RATE = os.environ.get("TTS_RATE", "+10%")
+TTS_RATE = speech.TTS_RATE
 DEFAULT_TEXT = "Hallo! Ich bin dein Schreibtisch-Begleiter."
 TTS_TIMEOUT_S = 60
-SAMPLE_RATE = 22050
+SAMPLE_RATE = speech.SAMPLE_RATE
 
 app = FastAPI(title="Desk Companion", version="0.2.0")
 
@@ -123,64 +124,6 @@ def wav_header(rate: int = SAMPLE_RATE, channels: int = 1, bits: int = 16) -> by
                                 rate * block, block, bits)
         + b"data" + struct.pack("<I", 0xFFFFFFFF)
     )
-
-
-async def stream_reply(reply: str, key: str, started: float):
-    """Streams PCM while Edge TTS is still synthesising.
-
-    One Edge request for the whole reply, decoded by sox on the fly, so the
-    first audio arrives after the provider's setup time instead of after the
-    whole reply has been rendered.
-
-    Args:
-        reply (str): The reply text.
-        key (str): Voice key from ``VOICES``.
-        started (float): ``time.monotonic()`` when the turn began.
-
-    Yields:
-        bytes: WAV header followed by 22.05 kHz mono 16-bit PCM.
-    """
-    edge_voice, preset_pitch = VOICES[key]
-
-    sox_proc = await asyncio.create_subprocess_exec(
-        SOX, "-t", "mp3", "-", "-t", "raw", "-e", "signed-integer",
-        "-b", "16", "-r", str(SAMPLE_RATE), "-c", "1", "-",
-        "highpass", "60", "gain", os.environ.get("TTS_GAIN_DB", "-12"),
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
-
-    async def pump() -> None:
-        """Feeds the MP3 stream from Edge TTS into sox."""
-        try:
-            communicate = edge_tts.Communicate(
-                reply, edge_voice, pitch=preset_pitch, rate=TTS_RATE
-            )
-            async for chunk in communicate.stream():
-                if chunk["type"] == "audio":
-                    sox_proc.stdin.write(chunk["data"])
-                    await sox_proc.stdin.drain()
-        finally:
-            sox_proc.stdin.close()
-
-    pump_task = asyncio.create_task(pump())
-    try:
-        yield wav_header()
-        first = True
-        while True:
-            block = await sox_proc.stdout.read(8192)
-            if not block:
-                break
-            if first:
-                print(f"stream: first audio at {time.monotonic() - started:.2f}s",
-                      flush=True)
-                first = False
-            yield block
-    finally:
-        pump_task.cancel()
-        if sox_proc.returncode is None:
-            sox_proc.terminate()
 
 
 def render_wav(text: str, key: str) -> bytes:
@@ -360,9 +303,25 @@ async def language_model(payload: dict, device: str = Query(default="")) -> dict
     return {"reply": reply, "device": dev}
 
 
+async def _single(text: str):
+    """Yields a fixed text once, for answers that skip the model.
+
+    Args:
+        text (str): What to say.
+
+    Yields:
+        str: The text.
+    """
+    yield text
+
+
 async def run_turn(audio: bytes, voice: str, device: str,
                    probe: bool = False) -> StreamingResponse:
     """Runs one turn from raw WAV bytes.
+
+    The response headers carry the emotion, so the device can move its face
+    while the first sentence is still being synthesised. The body is the spoken
+    answer, sentence by sentence.
 
     Args:
         audio (bytes): WAV recorded by the device.
@@ -381,6 +340,7 @@ async def run_turn(audio: bytes, voice: str, device: str,
     key = voice or DEFAULT_VOICE
     if key not in VOICES:
         raise HTTPException(status_code=404, detail=f"unknown voice '{key}'")
+    edge_voice, preset_pitch = VOICES[key]
 
     dev = resolve_device(device)
     started = time.monotonic()
@@ -388,26 +348,42 @@ async def run_turn(audio: bytes, voice: str, device: str,
     # the length catches a capture that ran long or lost its beginning.
     seconds = max(len(audio) - 44, 0) / 32000.0
     print(f"turn: {len(audio)} bytes, {seconds:.2f} s of audio", flush=True)
+
     try:
         await prepare(dev)
         transcript = await stt.transcribe(audio)
         t_stt = time.monotonic() - started
         if not transcript:
-            reply = "Ich habe dich nicht verstanden."
+            transcript = ""
+            deltas = _single("Ich habe dich nicht verstanden.")
         else:
-            reply = await llm.chat(transcript, history_for(dev),
-                                   prompting.system_prompt(dev))
+            deltas = llm.stream_chat(transcript, history_for(dev),
+                                     prompting.system_prompt(dev))
+        emotion, spoken = await speech.open_answer(deltas, edge_voice,
+                                                   preset_pitch)
         t_llm = time.monotonic() - started
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    conv.add(dev, transcript, reply)
-    turns.log(dev, transcript, reply, probe=probe,
-              stt_s=round(t_stt, 2), llm_s=round(t_llm - t_stt, 2))
-    print(f"turn[{dev}]: stt={t_stt:.2f}s llm={t_llm - t_stt:.2f}s | "
-          f"{transcript!r} -> {reply!r}", flush=True)
-    return StreamingResponse(stream_reply(reply, key, started),
-                             media_type="audio/wav")
+    async def body():
+        """Streams the WAV header, the answer, and records the turn."""
+        try:
+            yield wav_header()
+            async for block in spoken.pcm():
+                yield block
+        finally:
+            text = spoken.text
+            if text:
+                conv.add(dev, transcript, text)
+                turns.log(dev, transcript, text, probe=probe,
+                          stt_s=round(t_stt, 2),
+                          llm_s=round(t_llm - t_stt, 2))
+                print(f"turn[{dev}]: stt={t_stt:.2f}s "
+                      f"first={t_llm - t_stt:.2f}s | "
+                      f"{transcript!r} -> {text!r}", flush=True)
+
+    return StreamingResponse(body(), media_type="audio/wav",
+                             headers={"X-Emotion": emotion})
 
 
 @app.post("/turn")

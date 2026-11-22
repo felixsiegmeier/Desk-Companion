@@ -164,7 +164,20 @@ def char_count(device: str) -> int:
 
 
 def over_budget(device: str) -> bool:
-    """Tells whether the session should be compressed before the next call."""
+    """Tells whether the session should be compressed before the next call.
+
+    Only when there is something to drop. A single very long exchange is kept:
+    summarising the message the child just said would lose the context the
+    answer needs.
+
+    Args:
+        device (str): Device id.
+
+    Returns:
+        bool: True when the session is long and old messages can be dropped.
+    """
+    if len(_sessions[device]["messages"]) <= KEEP_RECENT:
+        return False
     return char_count(device) > MAX_CONTEXT_CHARS
 
 
