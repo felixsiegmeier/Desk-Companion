@@ -82,7 +82,7 @@ async def start_background() -> None:
     for device in prompting.devices():
         for timer in timers.pending(device):
             left = max(0, int(timer["due"] - time.time()))
-            if left:
+            if 0 < left <= 6 * 3600:
                 asyncio.create_task(mqtt.timer(device, left, timer["seconds"]))
         waiting = notices.count(device)
         if waiting:

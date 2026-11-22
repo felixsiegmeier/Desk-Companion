@@ -24,6 +24,7 @@ import asyncio
 import json
 import os
 import re
+import time
 from typing import AsyncIterator
 
 import edge_tts
@@ -102,14 +103,29 @@ TOOLS = [{
             "properties": {
                 "seconds": {
                     "type": "integer",
-                    "description": "Wartezeit in Sekunden, hoechstens 43200",
+                    "description": (
+                        "Wartezeit in Sekunden, fuer Timer wie 'in zehn "
+                        "Minuten'. Nicht zusammen mit 'at' benutzen."
+                    ),
+                },
+                "at": {
+                    "type": "string",
+                    "description": (
+                        "Uhrzeit als HH:MM, fuer Erinnerungen wie 'morgen um "
+                        "acht'. Immer zusammen mit 'day'."
+                    ),
+                },
+                "day": {
+                    "type": "string",
+                    "enum": ["heute", "morgen"],
+                    "description": "Tag fuer 'at'; Standard heute",
                 },
                 "text": {
                     "type": "string",
                     "description": "Was dann gesagt werden soll, ein kurzer Satz",
                 },
             },
-            "required": ["seconds", "text"],
+            "required": ["text"],
         },
     },
 }, {
@@ -236,10 +252,12 @@ MAX_ROUNDS = 2      # one tool round; a second would just add latency
 # Roughly 400 characters of German. The persona asks for two to four sentences;
 # without a hard cap the model wrote 300-400 characters, which is 20 seconds of
 # audio and feels slow even when the answer arrives quickly.
-MAX_ANSWER_TOKENS = 90
+# A tool call counts as output too: with 90 tokens the JSON was cut off mid
+# field, which looked like the model refusing to set a timer.
+MAX_ANSWER_TOKENS = 140
 # A story or an explanation may run longer. Everything else stays short: the
 # cap is a safety net, the persona is what keeps answers brief.
-LONG_ANSWER_TOKENS = 220
+LONG_ANSWER_TOKENS = 260
 LONG_HINTS = ("erzaehl", "erzähl", "geschichte", "erklar", "erklär", "warum",
               "erzaehlung", "marchen", "märchen")
 
@@ -321,6 +339,30 @@ def sentence_end(buffer: str) -> int:
             if cut > 0:
                 return cut + 1
     return 0
+
+
+def _reminder_at(device: str, text: str, clock: str, day: str) -> dict:
+    """Creates a reminder for a wall-clock time.
+
+    Args:
+        device (str): Device id.
+        text (str): What to say.
+        clock (str): ``HH:MM``.
+        day (str): ``heute`` or ``morgen``.
+
+    Returns:
+        dict: The stored timer, or an empty one when the time was unreadable.
+    """
+    try:
+        hour, minute = (int(part) for part in clock.replace(".", ":").split(":"))
+    except ValueError:
+        return {"text": "", "seconds": 0}
+    now = time.localtime()
+    due = time.mktime((now.tm_year, now.tm_mon, now.tm_mday, hour, minute,
+                       0, 0, 0, -1))
+    if day.strip().lower() == "morgen" or due <= time.time():
+        due += 86400
+    return timers.add_at(device, text, due)
 
 
 def _load_arguments(raw: str) -> dict:
@@ -463,16 +505,30 @@ async def execute(call: dict, device: str) -> str:
         return home.climate(str(arguments.get("room", "")))
 
     if name == "set_timer":
-        timer = timers.add(device, str(arguments.get("text", "")),
-                           int(arguments.get("seconds", 60)))
+        text = str(arguments.get("text", ""))
+        clock = str(arguments.get("at", "") or "").strip()
+        if clock:
+            timer = _reminder_at(device, text, clock,
+                                 str(arguments.get("day", "heute")))
+        else:
+            timer = timers.add(device, text,
+                               int(arguments.get("seconds", 60)))
         if not timer["text"]:
             return "Kein Text fuer den Timer angegeben."
-        if timer["seconds"] < 120:
+        if "due" in timer and clock:
+            when = time.strftime("%H:%M", time.localtime(timer["due"]))
+            day = time.strftime("%d.%m.", time.localtime(timer["due"]))
+            when = f"am {day} um {when}"
+        elif timer["seconds"] < 120:
             when = f"{timer['seconds']} Sekunden"
         else:
             when = f"{timer['seconds'] / 60:.0f} Minuten"
-        # The ring on the display counts down from here.
-        await mqtt.timer(device, timer["seconds"], timer["seconds"])
+        # The ring only makes sense for something that will run out soon; a
+        # reminder for tomorrow morning would leave a ring on screen all night.
+        if timer["seconds"] <= 6 * 3600:
+            await mqtt.timer(device, timer["seconds"], timer["seconds"])
+        if clock:
+            return f"Erinnerung gestellt: {when} '{timer['text']}'."
         return f"Timer gestellt: in {when} '{timer['text']}'."
 
     if name == "set_light":

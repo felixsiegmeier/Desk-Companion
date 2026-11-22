@@ -33,9 +33,9 @@ FORMAT_GUARD = (
     "[nachdenklich], [traurig] oder [frech]. Danach kommt die Antwort, ohne "
     "weitere Klammern. Die Zeile sieht niemand, sie steuert nur dein Gesicht. "
     "Eine Stimmung pro Antwort.\n"
-    "Wenn das Gesagte offensichtlich nicht an dich gerichtet war — jemand "
-    "spricht mit jemand anderem, denkt laut, sagt nur 'hm' oder 'ach so' — "
-    "antworte ausschliesslich mit [ABBRUCH] und sonst nichts."
+    "Nur wenn das Gesagte offensichtlich an jemand anderen gerichtet war, "
+    "antworte ausschliesslich mit [ABBRUCH] und sonst nichts. Im Zweifel ist "
+    "es fuer dich bestimmt und du antwortest normal."
 )
 
 TOOL_GUARD = (

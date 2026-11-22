@@ -16,7 +16,7 @@ FILE = STATE / "timers.json"
 # How often due times are checked. Five seconds is invisible for a child and
 # keeps the loop cheap.
 TICK_S = 5
-MAX_SECONDS = 12 * 3600
+MAX_SECONDS = 7 * 86400
 
 _timers: list[dict] = []
 _announce = None
@@ -60,6 +60,30 @@ def add(device: str, text: str, seconds: int) -> dict:
         "text": text.strip(),
         "due": time.time() + delay,
         "seconds": delay,
+    }
+    if timer["text"]:
+        _timers.append(timer)
+        _save()
+    return timer
+
+
+def add_at(device: str, text: str, due: float) -> dict:
+    """Adds a reminder for an absolute time.
+
+    Args:
+        device (str): Device id.
+        text (str): What to say when it fires.
+        due (float): Unix timestamp.
+
+    Returns:
+        dict: The stored timer.
+    """
+    seconds = max(1, int(due - time.time()))
+    timer = {
+        "device": device,
+        "text": text.strip(),
+        "due": due,
+        "seconds": seconds,
     }
     if timer["text"]:
         _timers.append(timer)
