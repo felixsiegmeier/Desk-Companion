@@ -76,6 +76,13 @@ void setLightOverride(const uint8_t* rgb, uint8_t count, float level, uint32_t m
 void setBadge(uint8_t count);
 
 /**
+ * Shows a green dot while a reminder is due within the next hours.
+ *
+ * @param count  Number of upcoming reminders; 0 hides the dot.
+ */
+void setReminderBadge(uint8_t count);
+
+/**
  * Draws a timer ring that runs down.
  *
  * @param secondsLeft  Remaining time; 0 clears the ring.

@@ -93,6 +93,13 @@ void onMessage(char* topic, uint8_t* payload, unsigned int length) {
   }
   if (strcmp(slash + 1, "light") == 0) {
     onLight(payload, length);
+  } else if (strcmp(slash + 1, "reminder") == 0) {
+    char text[kBufferBytes] = {};
+    const unsigned int take = length < sizeof(text) - 1 ? length : sizeof(text) - 1;
+    memcpy(text, payload, take);
+    const int count = atoi(text);
+    Serial.printf("mqtt: reminder badge %d\n", count);
+    ui::setReminderBadge(count < 0 ? 0 : static_cast<uint8_t>(count > 9 ? 9 : count));
   } else if (strcmp(slash + 1, "notice") == 0) {
     char text[kBufferBytes] = {};
     const unsigned int take = length < sizeof(text) - 1 ? length : sizeof(text) - 1;
@@ -137,6 +144,8 @@ bool connectBroker() {
   snprintf(topic, sizeof(topic), "desk/%s/timer", kDeviceId);
   gClient.subscribe(topic);
   snprintf(topic, sizeof(topic), "desk/%s/notice", kDeviceId);
+  gClient.subscribe(topic);
+  snprintf(topic, sizeof(topic), "desk/%s/reminder", kDeviceId);
   gClient.subscribe(topic);
   // A message published while the device was off would be lost: MQTT keeps
   // nothing for absent subscribers. Ask the server for one after every connect.

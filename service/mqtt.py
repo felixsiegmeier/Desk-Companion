@@ -113,6 +113,16 @@ async def notice(device: str, waiting: int) -> None:
     await publish_async(f"desk/{device}/notice", str(max(0, int(waiting))))
 
 
+async def reminders_soon(device: str, count: int) -> None:
+    """Tells the device how many reminders are due in the next hours.
+
+    Args:
+        device (str): Device id.
+        count (int): Number of upcoming reminders.
+    """
+    await publish_async(f"desk/{device}/reminder", str(max(0, int(count))))
+
+
 async def set_light(device: str, colours: list[str] | str, level: float = 0.8,
                     seconds: int = 60) -> str:
     """Sets the LED strip of a device.

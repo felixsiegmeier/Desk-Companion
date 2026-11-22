@@ -28,6 +28,7 @@ import json
 import mqtt
 import notices
 import prompting
+import reminders
 import speech
 import timers
 import stt
@@ -77,6 +78,7 @@ app = FastAPI(title="Desk Companion", version="0.2.0")
 async def start_background() -> None:
     """Starts the timer check and the home sensor listener."""
     timers.start(timer_fired, on_done=clear_timer_ring)
+    reminders.start(announce_text, publish_soon)
     home.start()
     # Timers and notices that survived a restart get their marker back.
     for device in prompting.devices():
@@ -87,6 +89,19 @@ async def start_background() -> None:
         waiting = notices.count(device)
         if waiting:
             asyncio.create_task(mqtt.notice(device, waiting))
+        soon = reminders.soon_count(device)
+        if soon:
+            asyncio.create_task(mqtt.reminders_soon(device, soon))
+
+
+async def publish_soon(device: str, count: int) -> None:
+    """Publishes the green reminder dot.
+
+    Args:
+        device (str): Device id.
+        count (int): Reminders due within the next hours.
+    """
+    await mqtt.reminders_soon(device, count)
 
 
 async def timer_fired(device: str, text: str) -> None:

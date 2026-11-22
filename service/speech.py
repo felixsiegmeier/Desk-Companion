@@ -33,8 +33,9 @@ import home
 import knowledge
 import llm
 import mqtt
-import weather
+import reminders
 import timers
+import weather
 import turns
 
 SAMPLE_RATE = 22050
@@ -103,22 +104,44 @@ TOOLS = [{
             "properties": {
                 "seconds": {
                     "type": "integer",
-                    "description": (
-                        "Wartezeit in Sekunden, fuer Timer wie 'in zehn "
-                        "Minuten'. Nicht zusammen mit 'at' benutzen."
-                    ),
+                    "description": "Wartezeit in Sekunden, zum Beispiel 600",
                 },
+                "text": {
+                    "type": "string",
+                    "description": "Was dann gesagt werden soll, ein kurzer Satz",
+                },
+            },
+            "required": ["seconds", "text"],
+        },
+    },
+}, {
+    "type": "function",
+    "function": {
+        "name": "set_reminder",
+        "description": (
+            "Legt einen Wecker oder eine Erinnerung fuer eine Uhrzeit an, zum "
+            "Beispiel 'morgen um acht ans Fruehstueck'. Bleibt gespeichert, bis "
+            "sie ausloest oder geloescht wird. Fuer 'in zehn Minuten' nimm "
+            "set_timer."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
                 "at": {
                     "type": "string",
-                    "description": (
-                        "Uhrzeit als HH:MM, fuer Erinnerungen wie 'morgen um "
-                        "acht'. Immer zusammen mit 'day'."
-                    ),
+                    "description": "Uhrzeit als HH:MM, zum Beispiel 08:00",
                 },
                 "day": {
                     "type": "string",
                     "enum": ["heute", "morgen"],
-                    "description": "Tag fuer 'at'; Standard heute",
+                    "description": "Tag; Standard heute",
+                },
+                "seconds": {
+                    "type": "integer",
+                    "description": (
+                        "Alternative zur Uhrzeit: Wartezeit in Sekunden, fuer "
+                        "'in zwei Stunden'. Nicht mit at zusammen benutzen."
+                    ),
                 },
                 "text": {
                     "type": "string",
@@ -126,6 +149,38 @@ TOOLS = [{
                 },
             },
             "required": ["text"],
+        },
+    },
+}, {
+    "type": "function",
+    "function": {
+        "name": "list_reminders",
+        "description": (
+            "Nennt die gespeicherten Erinnerungen und Wecker. Benutzen, wenn das "
+            "Kind fragt, was ansteht oder was der gruene Punkt bedeutet."
+        ),
+        "parameters": {"type": "object", "properties": {}},
+    },
+}, {
+    "type": "function",
+    "function": {
+        "name": "delete_reminder",
+        "description": (
+            "Loescht eine Erinnerung, zum Beispiel 'die um acht' oder 'das "
+            "Fruehstueck'. Ohne Angabe werden alle geloescht. Wenn das Kind "
+            "loeschen sagt, loesche direkt; liste nicht erst auf."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "which": {
+                    "type": "string",
+                    "description": (
+                        "Uhrzeit wie 08:00 oder ein Wort aus dem Text. Leer "
+                        "loescht alle."
+                    ),
+                },
+            },
         },
     },
 }, {
@@ -341,28 +396,39 @@ def sentence_end(buffer: str) -> int:
     return 0
 
 
-def _reminder_at(device: str, text: str, clock: str, day: str) -> dict:
-    """Creates a reminder for a wall-clock time.
+def _set_reminder(device: str, text: str, clock: str, day: str,
+                  seconds=None) -> str:
+    """Creates a reminder for a wall-clock time or a delay.
 
     Args:
         device (str): Device id.
         text (str): What to say.
-        clock (str): ``HH:MM``.
+        clock (str): ``HH:MM``; empty when ``seconds`` is used.
         day (str): ``heute`` or ``morgen``.
+        seconds: Optional delay in seconds instead of a clock time.
 
     Returns:
-        dict: The stored timer, or an empty one when the time was unreadable.
+        str: Confirmation for the model.
     """
-    try:
-        hour, minute = (int(part) for part in clock.replace(".", ":").split(":"))
-    except ValueError:
-        return {"text": "", "seconds": 0}
-    now = time.localtime()
-    due = time.mktime((now.tm_year, now.tm_mon, now.tm_mday, hour, minute,
-                       0, 0, 0, -1))
-    if day.strip().lower() == "morgen" or due <= time.time():
-        due += 86400
-    return timers.add_at(device, text, due)
+    if not text.strip():
+        return "Kein Text fuer die Erinnerung angegeben."
+
+    if not clock.strip() and seconds not in (None, ""):
+        due = time.time() + max(60, int(seconds))
+    else:
+        try:
+            hour, minute = (int(part)
+                            for part in clock.replace(".", ":").split(":"))
+        except ValueError:
+            return "Die Uhrzeit war nicht lesbar."
+        now = time.localtime()
+        due = time.mktime((now.tm_year, now.tm_mon, now.tm_mday, hour, minute,
+                           0, 0, 0, -1))
+        if day.strip().lower() == "morgen" or due <= time.time():
+            due += 86400
+    reminder = reminders.add(device, text, due)
+    stamp = time.strftime("%d.%m. um %H:%M", time.localtime(reminder["due"]))
+    return f"Erinnerung fuer {stamp} gespeichert: '{reminder['text']}'."
 
 
 def _load_arguments(raw: str) -> dict:
@@ -504,31 +570,36 @@ async def execute(call: dict, device: str) -> str:
     if name == "room_climate":
         return home.climate(str(arguments.get("room", "")))
 
+    if name == "set_reminder":
+        return _set_reminder(device, str(arguments.get("text", "")),
+                             str(arguments.get("at", "")),
+                             str(arguments.get("day", "heute")),
+                             arguments.get("seconds"))
+
+    if name == "list_reminders":
+        stored = reminders.for_device(device)
+        if not stored:
+            return "Es steht nichts an."
+        lines = [f"{time.strftime('%d.%m. %H:%M', time.localtime(item['due']))}: "
+                 f"{item['text']}" for item in stored]
+        return "Gespeichert: " + "; ".join(lines)
+
+    if name == "delete_reminder":
+        gone = reminders.delete(device, str(arguments.get("which", "")))
+        if not gone:
+            return "Dazu habe ich nichts gefunden."
+        return f"Geloescht: {len(gone)}."
+
     if name == "set_timer":
         text = str(arguments.get("text", ""))
-        clock = str(arguments.get("at", "") or "").strip()
-        if clock:
-            timer = _reminder_at(device, text, clock,
-                                 str(arguments.get("day", "heute")))
-        else:
-            timer = timers.add(device, text,
-                               int(arguments.get("seconds", 60)))
+        timer = timers.add(device, text, int(arguments.get("seconds", 60)))
         if not timer["text"]:
             return "Kein Text fuer den Timer angegeben."
-        if "due" in timer and clock:
-            when = time.strftime("%H:%M", time.localtime(timer["due"]))
-            day = time.strftime("%d.%m.", time.localtime(timer["due"]))
-            when = f"am {day} um {when}"
-        elif timer["seconds"] < 120:
+        if timer["seconds"] < 120:
             when = f"{timer['seconds']} Sekunden"
         else:
             when = f"{timer['seconds'] / 60:.0f} Minuten"
-        # The ring only makes sense for something that will run out soon; a
-        # reminder for tomorrow morning would leave a ring on screen all night.
-        if timer["seconds"] <= 6 * 3600:
-            await mqtt.timer(device, timer["seconds"], timer["seconds"])
-        if clock:
-            return f"Erinnerung gestellt: {when} '{timer['text']}'."
+        await mqtt.timer(device, timer["seconds"], timer["seconds"])
         return f"Timer gestellt: in {when} '{timer['text']}'."
 
     if name == "set_light":
