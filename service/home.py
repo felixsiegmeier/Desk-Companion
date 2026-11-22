@@ -34,11 +34,17 @@ ROOMS = {
 # The lights are Tasmota devices on MQTT (cmnd/.../POWER), not Zigbee. Homebridge
 # bridges the same topics to HomeKit; talking to Homebridge would mean HAP
 # pairing and encryption for the same three messages.
+# The MQTT topic still says "arbeitszimmer", but the cupboard light was moved
+# into the bedroom; the label is what the child hears.
 LIGHTS = {
-    "kinderzimmer": {"topic": "kinderzimmer/bettlicht", "kind": "rgbw"},
-    "schlafzimmer": {"topic": "schlafzimmer/bettlicht", "kind": "dimmable"},
-    "kueche": {"topic": "kueche/schranklicht", "kind": "dimmable"},
-    "arbeitszimmer": {"topic": "arbeitszimmer/schranklicht", "kind": "dimmable"},
+    "schlafzimmer": {"topic": "arbeitszimmer/schranklicht", "kind": "dimmable",
+                     "label": "Schlafzimmer"},
+    "schranklicht schlafzimmer": {"topic": "arbeitszimmer/schranklicht",
+                                  "kind": "dimmable", "label": "Schlafzimmer"},
+    "kinderzimmer": {"topic": "kinderzimmer/bettlicht", "kind": "rgbw",
+                     "label": "Kinderzimmer"},
+    "kueche schranklicht": {"topic": "kueche/schranklicht", "kind": "dimmable",
+                            "label": "Kueche Schranklicht"},
 }
 
 # Older than this and the reading is history, not a measurement.
@@ -123,11 +129,15 @@ def _light_for(room: str) -> tuple[str, dict] | None:
     Returns:
         tuple[str, dict] | None: Topic prefix and description.
     """
-    key = " ".join(room.strip().lower().split())
-    for spoken, light in LIGHTS.items():
-        if spoken in key or key in spoken:
-            return spoken, light
-    return None
+    key = hue.normalise(room)
+    if key in LIGHTS:
+        return key, LIGHTS[key]
+    # Longest match wins so "schranklicht schlafzimmer" beats "schlafzimmer".
+    found = [(spoken, light) for spoken, light in LIGHTS.items()
+             if spoken in key or key in spoken]
+    if not found:
+        return None
+    return max(found, key=lambda item: len(item[0]))
 
 
 async def switch_light(room: str, on: bool,
@@ -172,7 +182,7 @@ async def switch_light(room: str, on: bool,
                 f"das Geraet ist offline.")
     _client.publish(f"cmnd/{prefix}/POWER", "ON" if on else "OFF")
 
-    name = spoken.title()
+    name = light.get("label", spoken.title())
     if not on:
         return f"{name}: Licht aus."
     if colour and light["kind"] == "rgbw":

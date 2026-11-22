@@ -182,9 +182,10 @@ TOOLS = [{
         "description": (
             "Schaltet ein Licht in einem Zimmer an oder aus. Zimmer mit Licht: "
             "Wohnzimmer (Deckenlampe und Esstischlampe), Kueche (Deckenlampe "
-            "und LED-Streifen), Flur, Garage. Kinderzimmer und Schlafzimmer "
-            "haben gerade kein erreichbares Licht. Nur benutzen, wenn das Kind "
-            "ausdruecklich Licht an oder aus will."
+            "und LED-Streifen), Flur, Garage, Schlafzimmer (Schranklicht). "
+            "Kinderzimmer hat kein erreichbares Licht, Arbeitszimmer auch "
+            "nicht. Nur benutzen, wenn das Kind ausdruecklich Licht an oder "
+            "aus will."
         ),
         "parameters": {
             "type": "object",
