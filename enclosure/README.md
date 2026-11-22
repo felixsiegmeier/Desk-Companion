@@ -1,0 +1,137 @@
+# Enclosure
+
+The printable shell for the desk companion, modelled with
+[build123d](https://build123d.readthedocs.io). Everything is parametric:
+`params.py` holds every dimension, the part modules only build from it.
+
+Target is `~/Documents/Obsidian Vault/Attachments/desk-companion-zielbild-2.png`:
+a broad pebble, mint body, cream faceplate, coral button.
+
+![body a](export/preview/body_a.png)
+
+## Toolchain
+
+| Piece | Version |
+| --- | --- |
+| Python | 3.12.13, managed by `uv` |
+| build123d | 0.13.0 |
+| ocp-vscode | 4.3.0 |
+| VS Code extension | `bernhard-42.ocp-cad-viewer` 4.3.0 |
+
+```sh
+cd enclosure
+uv venv --python 3.12 ../.venv
+uv pip install --python ../.venv/bin/python -r requirements.txt
+../.venv/bin/python build.py
+```
+
+`build.py` builds every part, checks it, writes `export/*.stl` and renders
+`export/preview/*.png`. `--no-stl` stops after the checks, `--no-preview` skips
+the images.
+
+For the interactive viewer, start "OCP CAD Viewer: Start" in VS Code and call
+`show(part)` in a Python session; `ocp_vscode` is installed and wired up.
+
+## Parts
+
+| File | Size | Volume | Notes |
+| --- | --- | --- | --- |
+| `body_a.stl` | 95.0 × 72.1 × 81.7 | 57.7 cm³ | belly low, tight taper |
+| `body_b.stl` | 97.0 × 74.1 × 79.7 | 58.0 cm³ | fuller mid-body, rounder |
+| `faceplate.stl` | 64.0 × 64.0 × 2.1 | 4.9 cm³ | fits both bodies |
+| `base_a.stl` | 89.5 × 66.8 × 3.2 | 11.7 cm³ | fits `body_a` only |
+| `base_b.stl` | 92.0 × 69.1 × 3.2 | 12.4 cm³ | fits `body_b` only |
+| `button.stl` | Ø20 × 9.0 | 2.1 cm³ | fits both |
+| `diffuser.stl` | 54.0 × 10.0 × 1.0 | 0.5 cm³ | fits both |
+| `fit_coupon.stl` | 150 × 100 × 26 | 82.0 cm³ | print this first |
+
+The two bodies differ only in silhouette; faceplate, button and diffuser are
+shared, the base follows the footprint.
+
+## Layout
+
+Front is `-Y`, up is `+Z`, the floor is `z = 0`.
+
+- Faceplate 64 × 64 in a 2.1 mm rebate, its face 0.1 mm behind the body's front.
+- Display: Ø33.4 window, 39.2 × 37.2 × 2.8 pocket, four M2 pilots on a 29.5
+  square, centre at `z = 43`.
+- LED pill 54 × 10 at `z = 14`, strip pocket 56.4 × 12.4 × 1.7.
+- Microphone Ø2.2 at `z = 22`, on a Ø16 tube 12 mm behind the wall.
+- Button seat Ø22 × 1.2 on top, Ø10.3 thread hole.
+- Speaker pad 34 × 44 on the right flank, tilted with the wall, Ø1.2 grille.
+- USB-C: 13 × 7 opening in a 16 × 10 × 1.2 flange recess, right flank at
+  `z = 13`.
+- Base: 2 mm plate flush in the floor opening, four M3 insert bosses.
+
+## Assembly order
+
+1. Display into the front pocket from the outside, 4× M2×6 into the 1.6 mm
+   pilots; the heads end flush, the faceplate hides them.
+2. LED strip into its pocket, front flush with the rebate's floor.
+3. Microphone on the tube's end face with a foam ring, port towards the hole.
+4. Speaker glued into the side pad.
+5. Faceplate: top tongue into the slot, then 2× M3×6 from inside through the
+   1 mm web into the bosses.
+6. Button: 11.8 mm nut on the inside, cap pressed onto the 6 mm actuator.
+7. Base: 4× Ruthex RX-M3x5.7 pressed into the bosses from below, plate in,
+   4× M3×8 from underneath.
+8. Electronics last; the cavity is 90 × 66 at the floor and 50 mm deep at the
+   display.
+
+## Printing
+
+- PLA, 0.4 mm nozzle; body bottom-down, faceplate and base flat, button dome
+  up, diffuser flat.
+- The outside has no overhang steeper than the taper; no supports on the
+  visible shell.
+- The cavity ceiling is a flat bridge about 50 × 34 mm at `z = H - 3.5`. If it
+  sags, support the inside only.
+- The USB-C opening bridges 13 mm on its top edge. If it sags, chamfer it, do
+  not add supports, and check the coupon first.
+- `body_a` is 81.7 mm tall, not 82: the apex is a small flat hidden under the
+  button's seat.
+
+## Checks
+
+`build.py` reports for every part: solid count, `is_valid`, volume, bounding
+box, then re-reads the exported STL and counts open and non-manifold edges
+(a closed surface has none) plus the signed volume (negative means inverted
+normals). Finally it intersects the body with faceplate, base, button and
+diffuser; each overlap must be 0.
+
+That is how two real defects were found: the front block only touched the
+shell's wall, which left coincident faces and sliver triangles, and the base
+plate was mirrored because its build plane pointed down.
+
+## Deviations from the master prompt
+
+Each one has a reason; none is cosmetic.
+
+1. **Rebate 2.1 mm, not 2.0.** A cut whose back face lies exactly on the
+   cavity's front face makes the OCC boolean return the body unchanged. The
+   0.1 mm offset also gives the faceplate a shadow line.
+2. **Microphone on a tube.** The 14.2 mm module does not fit between the display
+   pocket (bottom edge `z = 24.4`) and the LED window (top edge `z = 19`). It
+   sits 12 mm behind the wall, port facing the 2.2 mm hole.
+3. **Display pocket corners 1.5 mm.** At 4 mm the wall between pocket and
+   window was 0.4 mm and the boolean punched a hole through the front.
+4. **Short dome.** The 64 mm faceplate needs a flat front up to `z = 66.3`, so
+   only 12–14 mm of dome remain. A rounder top needs a narrower faceplate.
+5. **Base as a flush plate.** A 2 mm rebate in a 2 mm wall leaves a knife edge,
+   so the plate fills the floor opening and the seam is a hairline.
+6. **Button 9 mm tall.** The panel button's actuator protrudes 7 mm; the cap
+   must cover it.
+7. **Strip air gap 0.6 mm** (nominal 0.5) and **speaker pad 1.93 mm** behind the
+   outer surface (nominal 1.5) follow from the strip and speaker thicknesses.
+8. **One trapezoidal coat instead of a smooth pebble curve.** The taper is a
+   power curve per axis; a real superellipse would need a different loft.
+
+## Open
+
+- Fit 0.3 mm is untested on the printer. `fit_coupon.stl` carries every
+  interface: display ring with pilot, LED window, button seat, USB-C recess and
+  opening, M3 insert boss, faceplate screw pocket, mic hole.
+- The grille's hole pattern is a plain ellipse; the reference has a finer,
+  denser grid.
+- Cable routing inside is undefined beyond "generous cavity".
+- The speaker has no decoupling; it is glued to a 1.5 mm wall.

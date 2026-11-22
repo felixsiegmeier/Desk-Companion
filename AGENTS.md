@@ -16,6 +16,22 @@ The device is a satellite; STT, LLM and tool calls run on a home server.
 - Reserved: 0, 3, 19, 20, 35-37, 39-46.
 - 3V3: display, INMP441. 5Vin: MAX98357A, WS2812 via external supply (this clone's 5V pin is dead).
 
+## Enclosure
+
+- `enclosure/` holds the printable shell, modelled with build123d, not drawn by
+  hand. `enclosure/params.py` is the single source of dimensions; part modules
+  read it and never carry their own numbers.
+- `../.venv/bin/python build.py` from `enclosure/` builds, checks and exports.
+  The repository root `.venv` is Python 3.12 with build123d; it is gitignored.
+- Every exported part must be one closed solid with a positive volume, and the
+  body must not intersect faceplate, base, button or diffuser. `build.py`
+  enforces both; do not commit a part that fails either.
+- STLs and preview PNGs live in `enclosure/export/` and are committed. Regenerate
+  them instead of editing them.
+- A boolean that leaves the volume unchanged is a failed cut, not a no-op.
+  build123d's `-` operator can fail silently on coplanar faces; verify with a
+  point probe or `.cut()` when a cut face is tangent to another surface.
+
 ## Conventions
 
 - C++17, English comments and docs.

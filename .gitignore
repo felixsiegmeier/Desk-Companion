@@ -13,3 +13,7 @@ service/media/
 service/state/
 service/memory/
 service/style/
+
+# enclosure: local virtualenv and Python caches
+.venv/
+__pycache__/

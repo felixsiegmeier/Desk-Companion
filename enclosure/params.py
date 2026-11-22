@@ -1,0 +1,381 @@
+"""Shared dimensions and profile maths for the desk companion enclosure.
+
+Every length is in millimetres. The origin sits in the middle of the footprint
+on the bottom plane: +X is right, +Y is back, +Z is up. The front face is the
+plane ``y = Y_FRONT``; the flat area in that plane carries the faceplate.
+
+The body is a loft. ``BodySpec`` describes the silhouette with two curves: the
+width tapers from the base to ``dome_start``, then an ellipsoidal dome closes
+the top. The front stays a flat plane in the taper so the faceplate, the
+display and the button have something square to sit on.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from build123d import (
+    Axis,
+    Kind,
+    Plane,
+    Rectangle,
+    Sketch,
+    Vector,
+    fillet,
+    offset,
+)
+
+WALL = 2.0
+"""Nominal shell thickness."""
+
+Y_FRONT = -36.0
+"""Depth of the flat front plane, where the faceplate's surface sits."""
+
+# 0.1 mm past the wall on purpose: a cut whose back face sits exactly on the
+# cavity's front face makes the OCC boolean return the body unchanged. The
+# offset also leaves the faceplate a hairline shadow line at the front.
+Y_REBATE_BACK = Y_FRONT + WALL - 0.1
+"""Back of the faceplate rebate, also the faceplate's back face."""
+
+Y_BLOCK_BACK = Y_REBATE_BACK + 6.0
+"""Back of the thickened front panel that carries display and screws."""
+
+FRONT_FLAT = 70.0
+"""Width of the flat front area inside which the faceplate sits."""
+
+FIT = 0.3
+"""Clearance per side for parts that slide into a recess."""
+
+# --- faceplate ------------------------------------------------------------
+
+PLATE_W = 64.0
+PLATE_H = 64.0
+PLATE_Z = 34.0  #: centre height of the faceplate
+PLATE_R = 8.0
+
+DISPLAY_Z = 43.0  #: centre of the round display
+DISPLAY_WINDOW = 33.4  #: visible opening in the faceplate
+DISPLAY_POCKET_W = 39.2  #: recess for the 38.21 mm module
+DISPLAY_POCKET_H = 37.2
+DISPLAY_POCKET_D = 2.8
+DISPLAY_MODULE_D = 2.8
+DISPLAY_SCREW_SQUARE = 29.5
+DISPLAY_PILOT = 1.6
+
+PILL_W = 54.0  #: LED strip 54 x 10, eight WS2812B
+PILL_H = 10.0
+PILL_Z = 14.0
+PILL_WINDOW_W = 54.4
+PILL_WINDOW_H = 10.4
+STRIP_POCKET_W = 56.4
+STRIP_POCKET_H = 12.4
+STRIP_POCKET_D = 1.7
+DIFFUSER_T = 1.0
+
+MIC_Z = 22.0
+MIC_HOLE = 2.2
+MIC_D = 14.2  #: INMP441 board
+MIC_BOSS_D = 16.0
+
+FACE_SCREW_X = 22.0
+FACE_SCREW_Z = 6.0
+FACE_BOSS_D = 5.5
+FACE_BOSS_L = 4.0
+FACE_POCKET_D = 5.8
+FACE_POCKET_L = 5.0
+FACE_SCREW_CLEAR = 3.4
+
+TONGUE_W = 20.0
+TONGUE_H = 3.0
+TONGUE_D = 1.4
+TONGUE_Z = PLATE_Z + PLATE_H / 2 - TONGUE_H / 2  #: centre, flush with the top edge
+
+# --- button ---------------------------------------------------------------
+
+BUTTON_HOLE = 10.3
+BUTTON_NUT = 11.8
+BUTTON_SEAT_D = 22.0
+BUTTON_SEAT_DEPTH = 1.2
+BUTTON_CAP_D = 20.0
+BUTTON_CAP_H = 9.0
+BUTTON_ACTUATOR = 6.4  #: pocket for the 6 x 7 actuator
+BUTTON_ACTUATOR_DEPTH = 7.2
+
+# --- base -----------------------------------------------------------------
+
+BASE_FLOOR = 2.0
+"""Height of the plate's top face; the bosses start here."""
+BASE_THICKNESS = 2.0
+BASE_BOSS_D = 8.0
+BASE_BOSS_H = 6.5
+BASE_INSERT_D = 4.6  #: Ruthex RX-M3x5.7
+BASE_INSERT_DEPTH = 5.7
+BASE_SCREW_CLEAR = 3.4
+BASE_BOSSES = ((-36.0, -24.0), (36.0, -24.0), (-36.0, 24.0), (36.0, 24.0))
+FEET_D = 10.0
+FEET = ((-32.0, -18.0), (32.0, -18.0), (-32.0, 18.0), (32.0, 18.0))
+
+# --- speaker and USB-C ----------------------------------------------------
+
+SPEAKER_PAD_W = 34.0  #: in Y
+SPEAKER_PAD_H = 44.0  #: in Z
+SPEAKER_Z = 42.0
+SPEAKER_WALL = 1.5  #: remaining wall over the grille
+SPEAKER_DEPTH = 10.57
+GRILLE_HOLE = 1.2
+GRILLE_PITCH = 2.3
+
+USB_Z = 13.0
+USB_CUT_W = 13.0
+USB_CUT_H = 7.0
+USB_RECESS_W = 16.0
+USB_RECESS_H = 10.0
+USB_RECESS_D = 1.2
+
+
+@dataclass(frozen=True)
+class BodySpec:
+    """A body silhouette.
+
+    Attributes:
+        name (str): Short name used in file names.
+        width_bottom (float): Outer width at the floor.
+        width_top (float): Outer width where the dome starts.
+        depth_bottom (float): Outer depth at the floor.
+        depth_top (float): Outer depth where the dome starts.
+        height (float): Total height.
+        dome_start (float): Height at which the dome begins.
+        width_pow (float): Exponent of the width taper, larger keeps it wide
+            lower down and gives a belly.
+        depth_pow (float): Same for the depth.
+    """
+
+    name: str
+    width_bottom: float
+    width_top: float
+    depth_bottom: float
+    depth_top: float
+    height: float
+    dome_start: float
+    width_pow: float
+    depth_pow: float
+
+    def dome_scale(self, z: float) -> float:
+        """Returns the shrinking factor of the dome at a height.
+
+        Args:
+            z (float): Height above the floor.
+
+        Returns:
+            float: 1 at ``dome_start``, 0 at the apex.
+        """
+        u = (z - self.dome_start) / (self.height - self.dome_start)
+        u = min(max(u, 0.0), 1.0)
+        return max(0.0, 1.0 - u * u) ** 0.5
+
+    def scale(self, z: float) -> float:
+        """Returns the section scale that applies at a height.
+
+        Args:
+            z (float): Height above the floor.
+
+        Returns:
+            float: 1 in the taper, less inside the dome.
+        """
+        return 1.0 if z <= self.dome_start else self.dome_scale(z)
+
+    def width(self, z: float) -> float:
+        """Returns the outer width at a height.
+
+        Args:
+            z (float): Height above the floor.
+
+        Returns:
+            float: Width in millimetres.
+        """
+        if z <= self.dome_start:
+            t = z / self.dome_start
+            return self.width_top + (self.width_bottom - self.width_top) * (1 - t) ** self.width_pow
+        return self.width_top * self.dome_scale(z)
+
+    def depth(self, z: float) -> float:
+        """Returns the outer depth at a height.
+
+        Args:
+            z (float): Height above the floor.
+
+        Returns:
+            float: Depth in millimetres.
+        """
+        if z <= self.dome_start:
+            t = z / self.dome_start
+            return self.depth_top + (self.depth_bottom - self.depth_top) * (1 - t) ** self.depth_pow
+        return self.depth_top * self.dome_scale(z)
+
+    def y_front(self, z: float) -> float:
+        """Returns the front plane's position at a height.
+
+        Args:
+            z (float): Height above the floor.
+
+        Returns:
+            float: y of the front face.
+        """
+        if z <= self.dome_start:
+            return Y_FRONT
+        centre = Y_FRONT + self.depth_top / 2
+        return centre - self.depth(z) / 2
+
+    def cavity_ceiling(self) -> float:
+        """Returns the height of the flat cavity ceiling."""
+        return self.height - 3.5
+
+
+BODY_A = BodySpec(
+    name="a",
+    width_bottom=95.0,
+    width_top=76.0,
+    depth_bottom=72.0,
+    depth_top=58.0,
+    height=82.0,
+    dome_start=70.0,
+    width_pow=1.6,
+    depth_pow=1.4,
+)
+
+BODY_B = BodySpec(
+    name="b",
+    width_bottom=97.0,
+    width_top=78.0,
+    depth_bottom=74.0,
+    depth_top=61.0,
+    height=80.0,
+    dome_start=68.0,
+    width_pow=0.8,
+    depth_pow=0.85,
+)
+
+VARIANTS = {"a": BODY_A, "b": BODY_B}
+
+
+def rounded_section(width: float, depth: float, y_front: float,
+                    flat: float, back_radius: float) -> Sketch:
+    """Builds one horizontal section with a flat front and a round back.
+
+    Args:
+        width (float): Section width in X.
+        depth (float): Section depth in Y.
+        y_front (float): y of the flat front edge.
+        flat (float): Width of the straight part of the front.
+        back_radius (float): Corner radius at the two back corners.
+
+    Returns:
+        Sketch: Closed face centred on the origin in Y, shifted to ``y_front``.
+    """
+    flat = max(0.4, min(flat, width - 0.8))
+    front_radius = max(0.2, (width - flat) / 2)
+    front_radius = min(front_radius, depth / 2 - 0.2)
+    back_radius = min(back_radius, width / 2 - 0.2, depth / 2 - 0.2)
+    if front_radius + back_radius > depth - 0.4:
+        back_radius = max(0.2, depth - 0.4 - front_radius)
+
+    shape = Rectangle(width, depth)
+    shape = fillet(shape.vertices().sort_by(Axis.Y)[:2], front_radius)
+    shape = fillet(shape.vertices().sort_by(Axis.Y)[-2:], back_radius)
+    return shape.translate((0, y_front + depth / 2))
+
+
+def outer_section(spec: BodySpec, z: float) -> Sketch:
+    """Returns the outer section of a body at a height.
+
+    Args:
+        spec (BodySpec): Silhouette to use.
+        z (float): Height above the floor.
+
+    Returns:
+        Sketch: Section face.
+    """
+    width = spec.width(z)
+    depth = spec.depth(z)
+    flat = min(FRONT_FLAT * spec.scale(z), width - 0.8)
+    back = 22.0 * spec.scale(z)
+    return rounded_section(width, depth, spec.y_front(z), flat, back)
+
+
+def inner_section(spec: BodySpec, z: float) -> Sketch:
+    """Returns the cavity section, offset by one wall thickness.
+
+    Args:
+        spec (BodySpec): Silhouette to use.
+        z (float): Height above the floor.
+
+    Returns:
+        Sketch: Section face of the cavity.
+    """
+    width = spec.width(z) - 2 * WALL
+    depth = spec.depth(z) - 2 * WALL
+    flat = min(FRONT_FLAT * spec.scale(z), width + 2 * WALL - 0.8) - 2 * WALL
+    back = 22.0 * spec.scale(z) - WALL
+    return rounded_section(width, depth, spec.y_front(z) + WALL, flat, back)
+
+
+def side_plane(spec: BodySpec, z: float, y: float = 0.0,
+               inset: float = 0.0) -> Plane:
+    """Builds a plane on the right flank, normal pointing outward.
+
+    The wall leans inwards towards the top, so the plane is tilted as well; a
+    flat pad cut with it keeps a constant wall thickness.
+
+    Args:
+        spec (BodySpec): Silhouette to use.
+        z (float): Height of the plane's origin.
+        y (float): Depth position of the plane's origin.
+        inset (float): Distance to sink the plane into the wall.
+
+    Returns:
+        Plane: Local x points back, local y points up, local z points out.
+    """
+    dz = 0.5
+    slope = (spec.width(z + dz) - spec.width(z - dz)) / (2 * dz)
+    normal = Vector(1.0, 0.0, -slope).normalized()
+    origin = Vector(spec.width(z) / 2, y, z) - normal * inset
+    return Plane(origin=origin, x_dir=(0, 1, 0), z_dir=normal)
+
+
+def section_loft_heights(spec: BodySpec) -> list[float]:
+    """Returns the heights sampled by the outer loft.
+
+    The dome needs denser sampling than the taper, otherwise the flat top
+    becomes visible and the apex does not close.
+
+    Args:
+        spec (BodySpec): Silhouette to use.
+
+    Returns:
+        list[float]: Ascending heights, the last one at ``height``.
+    """
+    heights = [0.0, 2.0, 6.0, 12.0, 20.0, 28.0, 36.0, 44.0, 52.0, 58.0]
+    heights = [z for z in heights if z < spec.dome_start]
+    heights.append(spec.dome_start)
+    # The last section stops just short of the apex: a zero-sized face cannot
+    # be lofted, and the small flat it leaves is hidden under the button.
+    for u in (0.06, 0.16, 0.28, 0.4, 0.52, 0.63, 0.73, 0.81,
+              0.875, 0.925, 0.962, 0.985, 0.999):
+        heights.append(spec.dome_start + u * (spec.height - spec.dome_start))
+    return heights
+
+
+def base_outline(spec: BodySpec) -> Sketch:
+    """Returns the outline of the base plate.
+
+    The plate closes the floor opening from below and sits flush. Its outline is
+    taken at the plate's top edge, not at the floor: the cavity tapers, so the
+    upper section is the narrow one and a straight prism must clear it.
+
+    Args:
+        spec (BodySpec): Silhouette to use.
+
+    Returns:
+        Sketch: Outline, ``FIT`` inside the cavity on every side.
+    """
+    return offset(inner_section(spec, BASE_THICKNESS), -FIT, kind=Kind.ARC)

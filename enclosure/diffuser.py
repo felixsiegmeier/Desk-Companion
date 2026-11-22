@@ -1,0 +1,25 @@
+"""Diffuser: the 1 mm white plate in front of the LED strip.
+
+It sits in the faceplate's LED window, 0.5 mm behind the front surface, and the
+strip ends 0.5 mm behind it. That gap is what turns eight points into one soft
+bar; without it the individual LEDs stay visible.
+"""
+
+from __future__ import annotations
+
+from build123d import Plane, Pos, RectangleRounded, extrude
+
+import params as p
+
+
+def build() -> object:
+    """Builds the diffuser plate.
+
+    Returns:
+        Part: 54 x 10 x 1 plate with rounded corners.
+    """
+    y_front = p.Y_FRONT + 0.5
+    y_back = y_front + p.DIFFUSER_T
+    plane = Plane(origin=(0, y_back, 0), x_dir=(1, 0, 0), z_dir=(0, -1, 0))
+    shape = Pos(0, p.PILL_Z) * RectangleRounded(p.PILL_W, p.PILL_H, 1.0)
+    return extrude(plane * shape, y_back - y_front)
