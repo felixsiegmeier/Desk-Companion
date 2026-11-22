@@ -180,12 +180,13 @@ TOOLS = [{
     "function": {
         "name": "set_room_light",
         "description": (
-            "Schaltet ein Licht in einem Zimmer an oder aus. Zimmer mit Licht: "
-            "Wohnzimmer (Deckenlampe und Esstischlampe), Kueche (Deckenlampe "
-            "und LED-Streifen), Flur, Garage, Schlafzimmer (Schranklicht). "
-            "Kinderzimmer hat kein erreichbares Licht, Arbeitszimmer auch "
-            "nicht. Nur benutzen, wenn das Kind ausdruecklich Licht an oder "
-            "aus will."
+            "Schaltet Licht an, aus oder dimmt es. Zimmer: Wohnzimmer, Kueche, "
+            "Flur, Garage, Schlafzimmer. Einzelne Lampen: 'Deckenlampe "
+            "Wohnzimmer' (das sind zwei Birnen, die zusammen gehoeren), "
+            "'Esstischlampe', 'Ledstreifen', 'Schranklicht Kueche', "
+            "'Schranklicht Schlafzimmer'. 'Kueche' schaltet Deckenlampe, "
+            "LED-Streifen und Schranklicht zusammen. Kinderzimmer hat kein "
+            "erreichbares Licht. Immer nur auf ausdruecklichen Wunsch benutzen."
         ),
         "parameters": {
             "type": "object",
@@ -193,8 +194,16 @@ TOOLS = [{
                 "room": {
                     "type": "string",
                     "description": (
-                        "Zimmer oder Lampe, zum Beispiel 'Wohnzimmer' oder "
-                        "'Esstischlampe'. Im Zweifel nimm das Zimmer."
+                        "Zimmer oder Lampe, zum Beispiel 'Wohnzimmer', "
+                        "'Deckenlampe Wohnzimmer' oder 'Esstischlampe'. Im "
+                        "Zweifel nimm das Zimmer."
+                    ),
+                },
+                "brightness": {
+                    "type": "integer",
+                    "description": (
+                        "Helligkeit in Prozent, 1 bis 100. Nur wenn das Kind "
+                        "dimmen oder eine bestimmte Helligkeit will."
                     ),
                 },
                 "on": {
@@ -399,9 +408,11 @@ async def execute(call: dict, device: str) -> str:
 
     name = call.get("name", "")
     if name == "set_room_light":
+        brightness = arguments.get("brightness")
         return await home.switch_light(
             str(arguments.get("room", "")),
             bool(arguments.get("on", False)),
+            int(brightness) if brightness not in (None, "") else None,
             _parse_rgb(arguments.get("colour")),
         )
 

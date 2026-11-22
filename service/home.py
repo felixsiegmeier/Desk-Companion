@@ -1,12 +1,12 @@
-"""Readings from the home sensors.
+"""Lights in the house, whichever system they come from.
 
-There are no lamps or plugs in Zigbee2MQTT yet, only battery sensors and
-buttons, so the first useful tool is measurement rather than switching.
+Nothing in the house knows what a "ceiling lamp" is: Hue sells single bulbs, the
+kitchen room is a Hue group plus a Tasmota cupboard light. A child says "the
+light", so this module keeps a small registry of *logical* lights and fans a
+command out to whatever devices make up that light.
 
-Battery sensors report every half hour or when the value changes, so a short
-subscription never sees anything. A background client subscribes permanently
-and keeps the last reading; the answer carries its time, so the robot can say
-"vor einer Stunde" instead of pretending it is live.
+Braucht eine Lampe, die aus zwei Birnen besteht, oder ein Zimmer aus zwei
+Systemen — hier steht es an einer Stelle.
 """
 
 import json
@@ -21,7 +21,49 @@ import hue
 HOST = "127.0.0.1"
 PORT = 1883
 
-# What a child would call each sensor, and the Zigbee2MQTT friendly name.
+# What a child calls each light, and which devices are behind it.
+#
+#   hue_group   name of a room in the Hue app
+#   hue_lights  exact lamp names in the Hue bridge
+#   tasmota     MQTT topic prefixes (cmnd/<prefix>/POWER)
+#
+# Labels are what the robot says. The MQTT topic of the bedroom cupboard still
+# says "arbeitszimmer"; the light moved years ago.
+TARGETS: dict[str, dict] = {
+    "wohnzimmer": {"label": "Wohnzimmer", "hue_group": "Wohnzimmer"},
+    "deckenlampe wohnzimmer": {
+        "label": "Wohnzimmer Deckenlampe",
+        "hue_lights": ["Wohnzimmer 1", "Wohnzimmer 2"],
+    },
+    "wohnzimmer deckenlampe": {
+        "label": "Wohnzimmer Deckenlampe",
+        "hue_lights": ["Wohnzimmer 1", "Wohnzimmer 2"],
+    },
+    "esstischlampe": {"label": "Esstischlampe", "hue_lights": ["Esstischlampe"]},
+    "kueche": {
+        "label": "Kueche",
+        "hue_group": "Küche",
+        "tasmota": ["kueche/schranklicht"],
+    },
+    "kueche schranklicht": {
+        "label": "Kueche Schranklicht",
+        "tasmota": ["kueche/schranklicht"],
+    },
+    "schlafzimmer": {
+        "label": "Schlafzimmer",
+        "tasmota": ["arbeitszimmer/schranklicht"],
+    },
+    "kinderzimmer": {
+        "label": "Kinderzimmer",
+        "tasmota": ["kinderzimmer/bettlicht"],
+    },
+    "flur": {"label": "Flur", "hue_group": "Flur oben"},
+    "garage": {"label": "Garage", "hue_group": "Garage"},
+    "ledstreifen": {"label": "Ledstreifen", "hue_lights": ["Ledstreifen"]},
+    "wachtellicht": {"label": "Wachtellicht", "hue_lights": ["Wachtellicht"]},
+}
+
+# Sensors, for the climate tool.
 ROOMS = {
     "kinderzimmer": "Kinderzimmer",
     "schlafzimmer": "Schlafzimmer",
@@ -31,23 +73,6 @@ ROOMS = {
     "flur": "Flurfenster oben",
 }
 
-# The lights are Tasmota devices on MQTT (cmnd/.../POWER), not Zigbee. Homebridge
-# bridges the same topics to HomeKit; talking to Homebridge would mean HAP
-# pairing and encryption for the same three messages.
-# The MQTT topic still says "arbeitszimmer", but the cupboard light was moved
-# into the bedroom; the label is what the child hears.
-LIGHTS = {
-    "schlafzimmer": {"topic": "arbeitszimmer/schranklicht", "kind": "dimmable",
-                     "label": "Schlafzimmer"},
-    "schranklicht schlafzimmer": {"topic": "arbeitszimmer/schranklicht",
-                                  "kind": "dimmable", "label": "Schlafzimmer"},
-    "kinderzimmer": {"topic": "kinderzimmer/bettlicht", "kind": "rgbw",
-                     "label": "Kinderzimmer"},
-    "kueche schranklicht": {"topic": "kueche/schranklicht", "kind": "dimmable",
-                            "label": "Kueche Schranklicht"},
-}
-
-# Older than this and the reading is history, not a measurement.
 FRESH_MINUTES = 20
 STALE_HOURS = 6
 
@@ -58,15 +83,13 @@ _client: mqtt.Client | None = None
 
 
 def _on_connect(client: mqtt.Client, userdata, flags, reason_code, properties) -> None:
-    """Subscribes to every device topic once the broker answers."""
+    """Subscribes to the sensor and presence topics when the broker answers."""
     client.subscribe("zigbee2mqtt/+", qos=0)
-    # Tasmota announces itself as Online/Offline; without this a child would be
-    # told "Licht an" for a lamp that is unplugged.
     client.subscribe("tele/+/+/LWT", qos=0)
 
 
 def _on_message(client: mqtt.Client, userdata, message: mqtt.MQTTMessage) -> None:
-    """Stores the newest payload of a sensor."""
+    """Stores the newest sensor payload or device presence."""
     if message.topic.endswith("/LWT"):
         prefix = message.topic[len("tele/"):-len("/LWT")]
         with _lock:
@@ -86,7 +109,7 @@ def _on_message(client: mqtt.Client, userdata, message: mqtt.MQTTMessage) -> Non
 
 
 def start() -> None:
-    """Connects in the background and fills the cache from now on."""
+    """Connects in the background and keeps the caches warm."""
     global _client
     if _client is not None:
         return
@@ -96,100 +119,113 @@ def start() -> None:
     try:
         client.connect_async(HOST, PORT)
         client.loop_start()
-    except Exception as exc:  # noqa: BLE001 - the tool stays useful without it
+    except Exception as exc:  # noqa: BLE001 - the tools stay useful without it
         print(f"home: mqtt unavailable: {exc}", flush=True)
         return
     _client = client
 
 
-def _sensor_for(room: str) -> str | None:
-    """Maps a spoken room name to a sensor name.
+def resolve(name: str) -> tuple[str, dict] | None:
+    """Finds the logical light a child means.
 
     Args:
-        room (str): Room name as the child said it.
+        name (str): Spoken room or lamp name.
 
     Returns:
-        str | None: The Zigbee2MQTT friendly name, or None.
+        tuple[str, dict] | None: Key and definition, longest match wins.
     """
-    key = hue.normalise(room)
-    if key in ROOMS:
-        return ROOMS[key]
-    for spoken, sensor in ROOMS.items():
-        if spoken in key or key in spoken:
-            return sensor
-    return None
-
-
-def _light_for(room: str) -> tuple[str, dict] | None:
-    """Maps a spoken room name to a Tasmota light.
-
-    Args:
-        room (str): Room as the child said it.
-
-    Returns:
-        tuple[str, dict] | None: Topic prefix and description.
-    """
-    key = hue.normalise(room)
-    if key in LIGHTS:
-        return key, LIGHTS[key]
-    # Longest match wins so "schranklicht schlafzimmer" beats "schlafzimmer".
-    found = [(spoken, light) for spoken, light in LIGHTS.items()
+    key = hue.normalise(name)
+    if key in TARGETS:
+        return key, TARGETS[key]
+    found = [(spoken, target) for spoken, target in TARGETS.items()
              if spoken in key or key in spoken]
     if not found:
         return None
     return max(found, key=lambda item: len(item[0]))
 
 
-async def switch_light(room: str, on: bool,
-                       colour: tuple[int, int, int] | None = None) -> str:
-    """Switches a room light, wherever it comes from.
+def _tasmota_body(on: bool, brightness: int | None,
+                  colour: tuple[int, int, int] | None) -> list[tuple[str, str]]:
+    """Builds the publish list for a Tasmota light."""
+    commands: list[tuple[str, str]] = []
+    if brightness is not None and on:
+        commands.append(("Dimmer", str(max(0, min(100, brightness)))))
+    if colour is not None and on:
+        red, green, blue = colour
+        commands.append(("Color", f"{red:02X}{green:02X}{blue:02X}"))
+    commands.append(("POWER", "ON" if on else "OFF"))
+    return commands
 
-    Order matters: a whole Hue room first (that is what a child means by "the
-    light"), then a Hue lamp by name, then the Tasmota lights. The kitchen has
-    both a Hue room and a Tasmota cupboard light; the room is the right answer.
+
+async def switch_light(name: str, on: bool,
+                       brightness: int | None = None,
+                       colour: tuple[int, int, int] | None = None) -> str:
+    """Switches a logical light and reports what happened.
 
     Args:
-        room (str): Room or lamp as the child said it.
-        on (bool): True to turn on, False to turn off.
-        colour (tuple[int, int, int] | None): Optional r,g,b.
+        name (str): Room or lamp as the child said it.
+        on (bool): True to turn on.
+        brightness (int | None): 1..100 percent.
+        colour (tuple[int, int, int] | None): r,g,b for colour lights.
 
     Returns:
-        str: Confirmation or an explanation why nothing happened.
+        str: Sentence for the model, including anything that did not work.
     """
-    try:
-        answer = await hue.set_group(room, on, colour=colour)
-        if answer:
-            return answer
-        answer = await hue.set_light(room, on, colour=colour)
-        if answer and not answer.startswith("Kein Hue-Licht"):
-            return answer
-    except Exception as exc:  # noqa: BLE001 - a dead bridge must not break the turn
-        print(f"home: hue: {exc}", flush=True)
-
-    found = _light_for(room)
+    found = resolve(name)
     if found is None:
-        known = ", ".join(key.title() for key in LIGHTS)
-        return f"Fuer '{room}' habe ich kein Licht. Ich kenne: {known}."
-    spoken, light = found
-    if _client is None:
-        return "Ich komme gerade nicht an die Lichter heran."
+        known = ", ".join(sorted(key for key in TARGETS))
+        return f"Fuer '{name}' habe ich kein Licht. Ich kenne: {known}."
+    _, target = found
+    label = target["label"]
 
-    prefix = light["topic"]
-    with _lock:
-        online = _lwt.get(prefix)
-    if online == "Offline":
-        return (f"Das Licht im {spoken.title()} ist gerade nicht erreichbar, "
-                f"das Geraet ist offline.")
-    _client.publish(f"cmnd/{prefix}/POWER", "ON" if on else "OFF")
+    notes: list[str] = []
+    did_something = False
 
-    name = light.get("label", spoken.title())
-    if not on:
-        return f"{name}: Licht aus."
-    if colour and light["kind"] == "rgbw":
-        red, green, blue = colour
-        _client.publish(f"cmnd/{prefix}/Color", f"{red:02X}{green:02X}{blue:02X}")
-        return f"{name}: Licht an, Farbe #{red:02x}{green:02x}{blue:02x}."
-    return f"{name}: Licht an."
+    if "hue_group" in target:
+        try:
+            answer = await hue.set_group(target["hue_group"], on,
+                                         brightness=brightness, colour=colour)
+            if answer:
+                did_something = True
+            else:
+                notes.append("die Hue-Gruppe hat nicht geantwortet")
+        except Exception as exc:  # noqa: BLE001
+            notes.append(f"Hue nicht erreichbar ({exc})")
+
+    for lamp in target.get("hue_lights", []):
+        try:
+            answer = await hue.set_light(lamp, on, brightness=brightness,
+                                         colour=colour)
+            if answer.startswith("Kein Hue-Licht") or "nicht erreichbar" in answer:
+                notes.append(answer)
+            else:
+                did_something = True
+        except Exception as exc:  # noqa: BLE001
+            notes.append(f"Hue nicht erreichbar ({exc})")
+
+    for prefix in target.get("tasmota", []):
+        if _client is None:
+            notes.append("MQTT ist nicht verbunden")
+            continue
+        with _lock:
+            online = _lwt.get(prefix)
+        if online == "Offline":
+            notes.append(f"{prefix} ist offline")
+            continue
+        for command, value in _tasmota_body(on, brightness, colour):
+            _client.publish(f"cmnd/{prefix}/{command}", value)
+        did_something = True
+
+    state = "an" if on else "aus"
+    detail = ""
+    if on and brightness is not None:
+        detail = f", auf {brightness} Prozent"
+    head = f"{label}: {state}{detail}."
+    if notes:
+        return head + " " + "; ".join(notes) + "."
+    if not did_something:
+        return f"{label}: nichts zu schalten."
+    return head
 
 
 def climate(room: str) -> str:
@@ -201,7 +237,13 @@ def climate(room: str) -> str:
     Returns:
         str: Temperature and humidity with the time of the reading.
     """
-    sensor = _sensor_for(room)
+    key = hue.normalise(room)
+    sensor = ROOMS.get(key)
+    if sensor is None:
+        for spoken, candidate in ROOMS.items():
+            if spoken in key or key in spoken:
+                sensor = candidate
+                break
     if sensor is None:
         known = ", ".join(sorted(set(ROOMS.values())))
         return f"Fuer '{room}' habe ich keinen Sensor. Ich kenne: {known}."
@@ -224,8 +266,6 @@ def climate(room: str) -> str:
         parts.append(f"{data['humidity']:.0f} Prozent Luftfeuchte")
     when = datetime.fromtimestamp(entry["ts"]).strftime("%H:%M")
     fresh = age_min <= FRESH_MINUTES
-    suffix = f"(gemeldet um {when})" if fresh else (
-        f"(das ist die letzte Meldung von {when} Uhr, also vor "
-        f"{age_min / 60:.0f} Stunden)"
-    )
+    suffix = (f"(gemeldet um {when})" if fresh else
+              f"(letzte Meldung {when} Uhr, vor {age_min / 60:.0f} Stunden)")
     return f"{sensor}: " + ", ".join(parts) + " " + suffix

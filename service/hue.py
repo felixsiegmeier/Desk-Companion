@@ -45,6 +45,18 @@ def key() -> str:
     return os.environ.get("HUE_KEY", KEY)
 
 
+def _percent_to_bri(percent: int) -> int:
+    """Maps 1..100 percent to the bridge's 1..254.
+
+    Args:
+        percent (int): Brightness in percent.
+
+    Returns:
+        int: ``bri`` value for the bridge.
+    """
+    return max(1, min(254, round(int(percent) * 254 / 100)))
+
+
 def _rgb_to_xy(red: int, green: int, blue: int) -> list[float]:
     """Converts an sRGB colour to the CIE xy point the bridge expects.
 
@@ -152,7 +164,7 @@ async def set_group(name: str, on: bool, brightness: int | None = None,
     Args:
         name (str): Group name, matched case-insensitively by substring.
         on (bool): True to turn on.
-        brightness (int | None): 1..254.
+        brightness (int | None): 1..100 percent.
         colour (tuple[int, int, int] | None): r,g,b.
 
     Returns:
@@ -175,7 +187,7 @@ async def set_group(name: str, on: bool, brightness: int | None = None,
 
     body: dict = {"on": bool(on)}
     if on and brightness is not None:
-        body["bri"] = max(1, min(254, int(brightness)))
+        body["bri"] = _percent_to_bri(brightness)
     if on and colour is not None:
         x, y = _rgb_to_xy(*colour)
         body["xy"] = [x, y]
@@ -192,7 +204,7 @@ async def set_light(name: str, on: bool, brightness: int | None = None,
     Args:
         name (str): Light name, matched case-insensitively by substring.
         on (bool): True to turn on.
-        brightness (int | None): 1..254, only used when turning on.
+        brightness (int | None): 1..100 percent, only used when turning on.
         colour (tuple[int, int, int] | None): r,g,b for colour lights.
 
     Returns:
@@ -221,7 +233,7 @@ async def set_light(name: str, on: bool, brightness: int | None = None,
     body: dict = {"on": bool(on)}
     if on:
         if brightness is not None:
-            body["bri"] = max(1, min(254, int(brightness)))
+            body["bri"] = _percent_to_bri(brightness)
         if colour is not None:
             x, y = _rgb_to_xy(*colour)
             body["xy"] = [x, y]
