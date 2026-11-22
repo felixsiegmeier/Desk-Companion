@@ -97,6 +97,24 @@ async def start_background() -> None:
         asyncio.create_task(mqtt.paused(device, pause_state.is_paused(device)))
 
 
+async def _notice_if_unheard(device: str, text: str, ident: str,
+                             announced_at: float) -> None:
+    """Adds a notice unless the child answered the announcement.
+
+    Args:
+        device (str): Device id.
+        text (str): The spoken message.
+        ident (str): Stored recording.
+        announced_at (float): When it was announced.
+    """
+    await asyncio.sleep(20)
+    if conv.last_reply_at(device) > announced_at:
+        print(f"notice[{device}]: heard, none stored", flush=True)
+        return
+    waiting = notices.add(device, text, ident)
+    await mqtt.notice(device, waiting)
+
+
 async def publish_soon(device: str, count: int) -> None:
     """Publishes the green reminder dot.
 
@@ -411,6 +429,7 @@ async def run_turn(audio: bytes, voice: str, device: str,
     seconds = max(len(audio) - 44, 0) / 32000.0
     print(f"turn: {len(audio)} bytes, {seconds:.2f} s of audio", flush=True)
 
+    playable: list[dict] = []
     try:
         await prepare(dev)
         transcript = await stt.transcribe(audio)
@@ -424,19 +443,23 @@ async def run_turn(audio: bytes, voice: str, device: str,
             system = prompting.system_prompt(dev)
             # A notice younger than this was just spoken; repeating it in the
             # same answer is noise.
-            pending = notices.peek(dev, min_age_s=25)
-            if pending:
+            # Messages with a recording are played before the answer; only
+            # ones without audio are described.
+            playable = notices.playback(dev)
+            spoken_notices = [item for item in notices.peek(dev, min_age_s=25)
+                              if not item.get("ident")]
+            if spoken_notices:
                 lines = "; ".join(f"{item['ts']} Uhr: {item['text']}"
-                                  for item in pending)
+                                  for item in spoken_notices)
                 system += (f"\n\n# Wartende Meldungen\n{lines}\n"
                            "Sage am Ende der Antwort, was darin steht, nicht nur "
-                           "dass etwas wartet. Ohne den Inhalt weiss das Kind "
-                           "nicht, worum es geht, und fragt umsonst nach.")
+                           "dass etwas wartet.")
             try:
                 emotion, spoken = await speech.open_answer(
                     transcript, history_for(dev), system,
                     dev, edge_voice, preset_pitch,
-                    max_tokens=speech.answer_tokens(transcript))
+                    max_tokens=speech.answer_tokens(transcript),
+                    intro=[str(MEDIA / item["ident"]) for item in playable])
             except speech.Aborted:
                 # Not addressed to the robot: stay silent, keep the session and
                 # the waiting notices as they are.
@@ -460,8 +483,10 @@ async def run_turn(audio: bytes, voice: str, device: str,
                           stt_s=round(t_stt, 2),
                           llm_s=round(t_llm - t_stt, 2))
                 if not probe:
-                    # Only what the answer actually passed on; a bare "there are
-                    # messages" would otherwise lose them for the next question.
+                    # Played messages are done; the rest waits for a turn that
+                    # actually passes them on.
+                    for item in playable:
+                        notices.drop(item.get("ident", ""))
                     notices.deliver(dev, text)
                     await mqtt.notice(dev, notices.count(dev))
                 print(f"turn[{dev}]: stt={t_stt:.2f}s "
@@ -587,9 +612,8 @@ async def announce_text(dev: str, text: str, voice: str = "") -> str:
     add_pending(dev, ident)
     conv.add_announcement(dev, text)
     await mqtt.announce(dev, ident)
-    # Whoever is not at the desk misses it; the notice is what they can ask for.
-    waiting = notices.add(dev, text)
-    await mqtt.notice(dev, waiting)
+    # Only if nobody answers within the next seconds does it become a notice.
+    asyncio.create_task(_notice_if_unheard(dev, text, ident, time.time()))
     print(f"say[{dev}]: -> {ident}", flush=True)
     return ident
 

@@ -35,7 +35,7 @@ def _write(data: dict) -> None:
     tmp.replace(FILE)
 
 
-def add(device: str, text: str) -> int:
+def add(device: str, text: str, ident: str = "") -> int:
     """Stores a notice and returns how many that device has waiting.
 
     Args:
@@ -48,7 +48,7 @@ def add(device: str, text: str) -> int:
     data = _read()
     entries = data.setdefault(device, [])
     entries.append({"text": text.strip(), "ts": time.strftime("%H:%M"),
-                    "at": time.time()})
+                    "at": time.time(), "ident": ident})
     data[device] = entries[-MAX_KEPT:]
     _write(data)
     return len(data[device])
@@ -64,6 +64,48 @@ def count(device: str) -> int:
         int: Number of waiting notices.
     """
     return len(_read().get(device, []))
+
+
+def drop(ident: str) -> None:
+    """Removes a notice by the id of its recording.
+
+    Args:
+        ident (str): Stored message id.
+    """
+    if not ident:
+        return
+    data = _read()
+    changed = False
+    for device in list(data):
+        before = data[device]
+        after = [item for item in before if item.get("ident") != ident]
+        if len(after) != len(before):
+            changed = True
+        if after:
+            data[device] = after
+        else:
+            data.pop(device)
+    if changed:
+        _write(data)
+
+
+def playback(device: str, min_age_s: float = 0.0) -> list[dict]:
+    """Returns the notices that should be played before the next answer.
+
+    Someone is at the device, so the recorded message is simply played instead of
+    being described. Notices are only created after a silence, so there is
+    nothing to filter by age.
+
+    Args:
+        device (str): Device id.
+        min_age_s (float): Ignore anything younger than this.
+
+    Returns:
+        list[dict]: Notices with a stored recording, oldest first.
+    """
+    now = time.time()
+    return [item for item in _read().get(device, [])
+            if item.get("ident") and now - item.get("at", 0) >= min_age_s]
 
 
 def peek(device: str, min_age_s: float = 0.0) -> list[dict]:

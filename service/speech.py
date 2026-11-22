@@ -646,7 +646,8 @@ class Spoken:
     """
 
     def __init__(self, prefix: str, deltas, ledger: dict, messages: list[dict],
-                 device: str, voice: str, pitch: str) -> None:
+                 device: str, voice: str, pitch: str,
+                 intro: list[str] | None = None) -> None:
         """Stores the start of the answer and the open model stream.
 
         Args:
@@ -665,6 +666,7 @@ class Spoken:
         self._device = device
         self._voice = voice
         self._pitch = pitch
+        self._intro = intro or []
         self.parts: list[str] = []
 
     @property
@@ -708,6 +710,11 @@ class Spoken:
         """Synthesises every sentence, calls tools, then continues the answer."""
         prefix, deltas, ledger = self._prefix, self._deltas, self._ledger
         try:
+            # Messages nobody heard are played as themselves, before the answer.
+            for path in self._intro:
+                async for block in _play_file(path):
+                    await queue.put(block)
+                await queue.put(silence(350))
             for round_index in range(MAX_ROUNDS):
                 said: list[str] = []
                 async for sentence in self._sentences(prefix, deltas):
@@ -785,6 +792,27 @@ class Plain:
             yield block
 
 
+async def _play_file(path: str) -> AsyncIterator[bytes]:
+    """Streams the PCM of a stored WAV, skipping its header.
+
+    Args:
+        path (str): File to play.
+
+    Yields:
+        bytes: PCM blocks.
+    """
+    try:
+        with open(path, "rb") as handle:
+            handle.read(44)  # WAV header, the stream has its own
+            while True:
+                block = handle.read(8192)
+                if not block:
+                    break
+                yield block
+    except OSError as exc:
+        print(f"speech: cannot play {path}: {exc}", flush=True)
+
+
 async def _speak(text: str, voice: str, pitch: str) -> AsyncIterator[bytes]:
     """Synthesises one sentence and yields its PCM.
 
@@ -832,7 +860,8 @@ async def _speak(text: str, voice: str, pitch: str) -> AsyncIterator[bytes]:
 
 async def open_answer(user_text: str, history: list[dict], system: str,
                       device: str, voice: str, pitch: str,
-                      max_tokens: int = MAX_ANSWER_TOKENS) -> tuple[str, Spoken]:
+                      max_tokens: int = MAX_ANSWER_TOKENS,
+                      intro: list[str] | None = None) -> tuple[str, Spoken]:
     """Starts the answer and reads its emotion tag.
 
     Args:
@@ -856,4 +885,5 @@ async def open_answer(user_text: str, history: list[dict], system: str,
                                  ledger=ledger,
                                  force_tool=wants_tool(user_text))
     emotion, prefix = await read_tag(deltas)
-    return emotion, Spoken(prefix, deltas, ledger, messages, device, voice, pitch)
+    return emotion, Spoken(prefix, deltas, ledger, messages, device, voice,
+                           pitch, intro)

@@ -142,7 +142,21 @@ def add(device: str, user_text: str, reply: str) -> None:
     session["messages"].append({"role": "user", "content": user_text})
     session["messages"].append({"role": "assistant", "content": reply})
     session["last"] = time.time()
+    session["last_reply_at"] = time.time()
     _save(device)
+
+
+def last_reply_at(device: str) -> float:
+    """Returns when the robot last answered, 0 if it never did.
+
+    Args:
+        device (str): Device id.
+
+    Returns:
+        float: Unix timestamp.
+    """
+    session = _sessions.get(device)
+    return session.get("last_reply_at", 0.0) if session else 0.0
 
 
 def add_announcement(device: str, text: str) -> None:
