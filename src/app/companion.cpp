@@ -63,6 +63,7 @@ bool gStablePressed = false;
 uint32_t gRawChangeMs = 0;
 bool gPressEvent = false;
 bool gBackToPaused = false;
+bool gNightEnded = false;
 
 const char* stateName(State state) {
   switch (state) {
@@ -138,6 +139,8 @@ void handlePress(uint32_t now) {
     return;
   }
   gPressEvent = false;
+  // Any interaction ends the night: the child is awake again.
+  gNightEnded = true;
 
   if (gState == State::kPaused) {
     // Switched off: answer with the stored sentence, never open the mic.
@@ -197,6 +200,14 @@ void tick() {
   // Ten steps from the phone or by voice; the default stays at 8 until the
   // service says otherwise.
   audio_out::setVolume(bus::volumeStep() / 10.0f);
+
+  // Night mode is display-only. The first press ends it here and now; the
+  // service learns about it with the turn and clears its flag, so the next
+  // publish does not bring the darkness back.
+  if (!bus::night()) {
+    gNightEnded = false;
+  }
+  ui::setNight(bus::night() && !gNightEnded);
 
   // The pause switch is authoritative: it overrides whatever the device wanted
   // to do next, and it works from the phone without anyone at the desk.

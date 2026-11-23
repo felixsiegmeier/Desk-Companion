@@ -133,6 +133,16 @@ async def paused(device: str, on: bool) -> None:
     await publish_async(f"desk/{device}/pause", "1" if on else "0")
 
 
+async def night(device: str, on: bool) -> None:
+    """Tells a device to dim down for the night.
+
+    Args:
+        device (str): Device id.
+        on (bool): True to go dark.
+    """
+    await publish_async(f"desk/{device}/night", "1" if on else "0")
+
+
 async def volume(device: str, step: int) -> None:
     """Tells a device how loud it should be.
 

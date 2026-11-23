@@ -52,6 +52,9 @@ bool begin();
 /** Switches the displayed state. */
 void setState(State state);
 
+/** Dims the face and turns the strip off without changing what the device does. */
+void setNight(bool on);
+
 /** Sets the latch countdown, 1.0 at the start and 0.0 when it expires. */
 void setProgress(float progress);
 

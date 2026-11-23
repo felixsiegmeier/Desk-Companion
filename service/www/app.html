@@ -84,6 +84,11 @@
            style="flex:1">
     <button id="volplus">+</button>
   </div>
+  <button id="night" style="width:100%;margin-top:14px">Nachtmodus aus</button>
+  <div class="muted" style="margin-top:8px">
+    Im Nachtmodus ist die Leiste aus und das Gesicht dunkel. Die erste
+    Interaktion am Gerät beendet ihn.
+  </div>
 </div>
 
 <h2>Verlauf</h2>
@@ -144,6 +149,24 @@ const colours = {
 };
 let device = 'nora';
 let volumeStep = 8;
+let nightOn = false;
+
+function setNight(value) {
+  nightOn = value;
+  const button = document.getElementById('night');
+  button.textContent = nightOn ? 'Nachtmodus an' : 'Nachtmodus aus';
+  button.classList.toggle('off', nightOn);
+}
+
+async function refreshNight() {
+  try {
+    const res = await fetch(`/night?device=${device}`);
+    const data = await res.json();
+    setNight(data.night);
+  } catch (err) {
+    /* offline: leave the button as it is */
+  }
+}
 
 function renderTurns(rows) {
   const box = document.getElementById('turns');
@@ -240,6 +263,7 @@ document.getElementById('devices').addEventListener('click', (e) => {
   for (const b of document.querySelectorAll('#devices button')) b.classList.toggle('on', b === btn);
   refreshPause();
   refreshVolume();
+  refreshNight();
   document.getElementById('turns').innerHTML = '';
 });
 
@@ -273,6 +297,7 @@ for (const [name, hex] of Object.entries(colours)) {
 
 refreshPause();
 refreshVolume();
+refreshNight();
 
 document.getElementById('volume').oninput = (event) => {
   setVolume(Number(event.target.value));
@@ -283,6 +308,13 @@ document.getElementById('volume').onchange = (event) => {
 document.getElementById('volminus').onclick = () => pushVolume(volumeStep - 1);
 document.getElementById('volplus').onclick = () => pushVolume(volumeStep + 1);
 document.getElementById('loadturns').onclick = loadTurns;
+document.getElementById('night').onclick = async () => {
+  const res = await fetch(`/night?device=${device}&on=${nightOn ? 0 : 1}`,
+                          { method: 'POST' });
+  const data = await res.json();
+  setNight(data.night);
+  toast(data.night ? 'Nachtmodus an' : 'Nachtmodus aus');
+};
 document.getElementById('nightlight').onclick = async () => {
   const res = await fetch(`/nightlight?device=${device}&minutes=15`,
                           { method: 'POST' });

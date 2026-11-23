@@ -26,6 +26,7 @@ import home
 import json
 
 import mqtt
+import night as night_state
 import notices
 import paused as pause_state
 import prompting
@@ -82,6 +83,7 @@ app = FastAPI(title="Desk Companion", version="0.2.0")
 async def start_background() -> None:
     """Starts the timer check and the home sensor listener."""
     pause_state.load()
+    night_state.load()
     volume_state.load()
     timers.start(timer_fired, on_done=clear_timer_ring)
     reminders.start(announce_text, publish_soon)
@@ -98,6 +100,7 @@ async def start_background() -> None:
         asyncio.create_task(mqtt.reminders_soon(device, reminders.soon_count(device)))
         asyncio.create_task(mqtt.paused(device, pause_state.is_paused(device)))
         asyncio.create_task(mqtt.volume(device, volume_state.step(device)))
+        asyncio.create_task(mqtt.night(device, night_state.is_on(device)))
 
 
 async def _notice_if_unheard(device: str, text: str, ident: str,
@@ -418,6 +421,10 @@ async def run_turn(audio: bytes, voice: str, device: str,
     Raises:
         HTTPException: If a stage before the first byte fails.
     """
+    # Somebody talked to it, so the night is over.
+    if night_state.is_on(device):
+        night_state.set_on(device, False)
+        await mqtt.night(device, False)
     if not audio:
         raise HTTPException(status_code=400, detail="empty upload")
     key = voice or DEFAULT_VOICE
@@ -948,6 +955,38 @@ def get_volume(device: str = Query(default="")) -> dict:
     dev = resolve_device(device)
     return {"device": dev, "step": volume_state.step(dev),
             "max": volume_state.MAX_STEP}
+
+
+@app.post("/night")
+async def set_night(device: str = Query(default=""), on: int = Query(default=1)) -> dict:
+    """Switches night mode for a device.
+
+    Args:
+        device (str): Device id.
+        on (int): 1 to dim down, 0 to wake.
+
+    Returns:
+        dict: ``{"ok": true, "night": ...}``.
+    """
+    dev = resolve_device(device)
+    state = night_state.set_on(dev, bool(on))
+    await mqtt.night(dev, state)
+    print(f"night[{dev}]: {'an' if state else 'aus'}", flush=True)
+    return {"ok": True, "device": dev, "night": state}
+
+
+@app.get("/night")
+def get_night(device: str = Query(default="")) -> dict:
+    """Returns whether a device is in night mode.
+
+    Args:
+        device (str): Device id.
+
+    Returns:
+        dict: ``{"night": ...}``.
+    """
+    dev = resolve_device(device)
+    return {"device": dev, "night": night_state.is_on(dev)}
 
 
 @app.post("/nightlight")

@@ -33,6 +33,7 @@ import home
 import knowledge
 import llm
 import mqtt
+import night
 import volume
 import reminders
 import timers
@@ -88,6 +89,27 @@ TOOLS = [{
                 },
             },
             "required": ["colors"],
+        },
+    },
+}, {
+    "type": "function",
+    "function": {
+        "name": "night_mode",
+        "description": (
+            "Schaltet den Nachtmodus ein oder aus. Im Nachtmodus ist die "
+            "LED-Leiste aus und das Gesicht nur noch dunkel zu sehen. Nur "
+            "benutzen, wenn das Kind gute Nacht sagt, schlafen geht oder "
+            "ausdruecklich den Nachtmodus will."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "on": {
+                    "type": "boolean",
+                    "description": "true fuer Nachtmodus an, false fuer aus",
+                },
+            },
+            "required": ["on"],
         },
     },
 }, {
@@ -667,6 +689,12 @@ async def execute(call: dict, device: str) -> str:
             when = f"{timer['seconds'] / 60:.0f} Minuten"
         await mqtt.timer(device, timer["seconds"], timer["seconds"])
         return f"Timer gestellt: in {when} '{timer['text']}'."
+
+    if name == "night_mode":
+        wanted = bool(arguments.get("on", True))
+        night.set_on(device, wanted)
+        await mqtt.night(device, wanted)
+        return "Nachtmodus an." if wanted else "Nachtmodus aus."
 
     if name == "night_light":
         minutes = int(arguments.get("minutes", 15))

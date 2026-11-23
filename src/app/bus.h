@@ -24,6 +24,9 @@ bool paused();
 /** Returns the volume step, 0 silent to 10 full. */
 int volumeStep();
 
+/** Tells whether the device should dim down for the night. */
+bool night();
+
 /**
  * Hands over a pending message id from ``desk/<id>/say``.
  *

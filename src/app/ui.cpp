@@ -94,6 +94,7 @@ uint32_t gBlinkStart = 0;
 uint32_t gNextBlink = 0;
 uint32_t gLastDraw = 0;
 uint32_t gLastFrame = 0;
+bool gNight = false;
 
 float clampUnit(float value) {
   return value < 0.0f ? 0.0f : (value > 1.0f ? 1.0f : value);
@@ -122,7 +123,9 @@ const FaceParams& targetFor(State state, uint32_t now) {
       return kSorry;
     case State::kIdle:
     default:
-      return kCalm;
+      // Night: the same sleeping face as pause, only dimmer. The device still
+      // works, it just stops being a lamp.
+      return gNight ? kAsleep : kCalm;
   }
 }
 
@@ -224,8 +227,13 @@ void updateInk(uint32_t now) {
   switch (gState) {
     case State::kIdle: {
       const float breathe = 0.5f + 0.5f * sinf(now / 1400.0f);
-      gInk = canvas.color565(70 + 100 * breathe, 100 + 100 * breathe,
-                             130 + 90 * breathe);
+      if (gNight) {
+        gInk = canvas.color565(24 + 26 * breathe, 32 + 30 * breathe,
+                               44 + 34 * breathe);
+      } else {
+        gInk = canvas.color565(70 + 100 * breathe, 100 + 100 * breathe,
+                               130 + 90 * breathe);
+      }
       break;
     }
     case State::kListening:
@@ -333,6 +341,13 @@ void drawStick(uint32_t now) {
   constexpr uint16_t kN = pins::kLedCount;
   constexpr float kHalf = (kN - 1) * 0.5f;
   strip.clear();
+
+  if (gNight) {
+    // Nothing at all. A strip that keeps breathing in a dark room is the whole
+    // problem the mode exists for.
+    strip.show();
+    return;
+  }
 
   // The raw level jumps every 30 ms chunk; driving eight LEDs straight from it
   // reads as flicker. A short low-pass keeps the movement and loses the jitter.
@@ -472,6 +487,8 @@ bool begin() {
   gEmotionSince = now - kMoodHoldMs;  // start calm, no mood from the last boot
   return true;
 }
+
+void setNight(bool on) { gNight = on; }
 
 void setState(State state) {
   gState = state;
