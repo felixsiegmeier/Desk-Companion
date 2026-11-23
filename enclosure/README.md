@@ -72,6 +72,9 @@ Front is `-Y`, up is `+Z`, the floor is `z = 0`.
 - USB-C: 13 × 7 opening in a 16 × 10 × 1.2 flange recess, right flank at
   `z = 13`.
 - Base: 2 mm plate flush in the floor opening, four M3 insert bosses.
+- Vents: 5 slots 3 x 12 on the back at `z = 60`, 5 slots 3 x 8 at `z = 14`,
+  pitch 6.5. Vertical, so the top edge is a 3 mm bridge; 3.5 mm pillars
+  between them keep the shell stiff.
 
 ## Assembly order
 
@@ -98,6 +101,8 @@ Front is `-Y`, up is `+Z`, the floor is `z = 0`.
   sags, support the inside only.
 - The USB-C opening bridges 13 mm on its top edge. If it sags, chamfer it, do
   not add supports, and check the coupon first.
+- The vents are vertical for that reason: a horizontal slot would bridge its own
+  length, a vertical one only its 3 mm width.
 - `body_a` is 81.7 mm tall, not 82: the apex is a small flat hidden under the
   button's seat.
 
@@ -145,6 +150,10 @@ Each one has a reason; none is cosmetic.
    power curve per axis; a real superellipse would need a different loft.
 
 ## Open
+
+- The vents are 1.5 cm2 of free area. That is enough to stop the shell from
+  being a sealed box, not enough to cool a sustained 5 W. If the amplifier turns
+  out to run hot, add a third row rather than widening these.
 
 - Fit 0.3 mm is untested on the printer. `fit_coupon.stl` carries every
   interface: display ring with pilot, LED window, button seat, USB-C recess and

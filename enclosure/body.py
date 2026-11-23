@@ -277,6 +277,29 @@ def _speaker(body: object, spec: p.BodySpec, shell: object) -> object:
         p.side_plane(spec, p.SPEAKER_Z, y=p.SPEAKER_Y) * holes, -3.0)
 
 
+def _vents(body: object) -> object:
+    """Cuts the exhaust and intake slots in the back.
+
+    Two rows: high above the amplifier where the heat collects, low behind the
+    base so a chimney can form. Each slot is 3 mm wide and vertical, so its top
+    edge is a 3 mm bridge instead of a 12 mm one.
+
+    Args:
+        body (Part): Body to cut.
+
+    Returns:
+        Part: Body with the vents.
+    """
+    for centre, height in ((p.VENT_EXHAUST_Z, p.VENT_EXHAUST_H),
+                           (p.VENT_INTAKE_Z, p.VENT_INTAKE_H)):
+        for index in range(p.VENT_COUNT):
+            x = (index - (p.VENT_COUNT - 1) / 2) * p.VENT_PITCH
+            body -= _prism_y(
+                Pos(x, centre) * RectangleRounded(p.VENT_W, height, 1.4),
+                10.0, 45.0)
+    return body
+
+
 def _usb(body: object, spec: p.BodySpec) -> object:
     """Cuts the USB-C flange recess and the connector opening.
 
@@ -334,6 +357,7 @@ def build(spec: p.BodySpec) -> object:
     body = _face_screws(body)
     body = _tongue(body)
     body = _button(body, spec)
+    body = _vents(body)
     body = _speaker(body, spec, shell)
     body = _usb(body, spec)
     body = _base(body, spec)

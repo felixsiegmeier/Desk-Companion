@@ -128,6 +128,17 @@ SPEAKER_DEPTH = 10.57
 GRILLE_HOLE = 1.2
 GRILLE_PITCH = 2.3
 
+# Vents: vertical slots on the back, exhaust high above the amplifier, intake
+# low behind the base. Vertical because a horizontal slot would have to bridge
+# its own width; 3.5 mm pillars between the slots keep the shell stiff.
+VENT_W = 3.0
+VENT_PITCH = 6.5
+VENT_COUNT = 5
+VENT_EXHAUST_Z = 60.0
+VENT_EXHAUST_H = 12.0
+VENT_INTAKE_Z = 14.0
+VENT_INTAKE_H = 8.0
+
 USB_Z = 13.0
 USB_CUT_W = 13.0
 USB_CUT_H = 7.0
