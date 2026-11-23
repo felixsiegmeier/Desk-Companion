@@ -108,8 +108,11 @@ MIC_HOLE = 2.2
 MIC_D = 14.2  #: INMP441 board
 MIC_BOSS_D = 12.0
 
-FACE_SCREW_X = 22.0
-FACE_SCREW_Z = 6.0
+# Beside the display's lower flanks, not at the bottom: the LED pocket owns the
+# whole lower strip (57.7 wide, z 3.65 .. 14.85) and the strip sits in it, so a
+# boss at z = 6 would press into the strip. Found on the 1:1 paper sheet.
+FACE_SCREW_X = 24.0
+FACE_SCREW_Z = 22.0
 FACE_BOSS_D = 5.5
 FACE_BOSS_L = 4.0
 FACE_POCKET_D = 5.8

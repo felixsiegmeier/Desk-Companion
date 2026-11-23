@@ -24,5 +24,5 @@ rsync -az --delete \
   --exclude 'systemd/' \
   "$HERE/" "$HOST:$DEST"
 
-ssh "$HOST" 'mkdir -p ~/desk-companion-service/{logs,state,memory,style} && sudo systemctl restart desk-companion.service && sleep 2 && curl -fsS http://127.0.0.1:8080/health'
+ssh "$HOST" 'mkdir -p ~/desk-companion-service/{logs,state,memory,style} && sudo systemctl restart desk-companion.service && curl --retry 10 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:8080/health'
 echo

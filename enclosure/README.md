@@ -155,9 +155,11 @@ Each one has a reason; none is cosmetic.
 1. **Rebate 2.1 mm, not 2.0.** A cut whose back face lies exactly on the
    cavity's front face makes the OCC boolean return the body unchanged. The
    0.1 mm offset also gives the faceplate a shadow line.
-2. **Microphone on a tube.** The 14.2 mm module does not fit between the display
-   pocket (bottom edge `z = 24.4`) and the LED window (top edge `z = 19`). It
-   sits 12 mm behind the wall, port facing the 2.2 mm hole.
+2. **Microphone in the body above the plate, not in the plate.** The front stays
+   symmetric and the plate keeps no hole. It only fits because the display drops
+   2 mm: above the module the cavity is 14.15 mm high and the board is 14.2. Its
+   pad is cut against the shell shrunk by one wall, or a plain cylinder would
+   poke out of the dome above `z = 70`.
 3. **Display pocket corners 1.5 mm.** At 4 mm the wall between pocket and
    window was 0.4 mm and the boolean punched a hole through the front.
 4. **Short dome.** The 64 mm faceplate needs a flat front up to `z = 66.3`, so
@@ -171,6 +173,9 @@ Each one has a reason; none is cosmetic.
 8. **The visible bar is 4.6 mm, not the strip's 10.5.** The LEDs are 5 mm wide
    and sit at one edge of the board; a 10 mm aperture would show the resistors
    on the other half. The window follows the LED row, not the board.
+9. **Faceplate screws beside the display, at `(±24, 22)`.** The LED pocket owns
+   the whole lower strip and the strip sits in it; the old bosses at `z = 6`
+   pressed into it by 4.75 mm. The 1:1 paper sheet showed it.
    **Strip air gap 0.5 mm** follows from the strip's thickness.
    **Speaker wall 1.18–2.38 mm**: the pocket keeps 1.5 mm perpendicular to the
    shell, and the samples run along the pad's normal, so where the flank curves
