@@ -85,9 +85,10 @@ Front is `-Y`, up is `+Z`, the floor is `z = 0`.
   cut against the shell shrunk by one wall, so it follows the dome instead of
   poking through it. It only fits because the display sits 2 mm lower: above the
   module the cavity is 14.15 mm high and the board is 14.2.
-- Button seat Ø21 × 2.3 on top, Ø7.2 thread hole (thread measured 6.72, chrome
-  plate 9.6). The seat's depth is the switch's thread budget: 1.2 mm of material
-  left for washer and nut, because the thread is only 5 mm long.
+- Button seat Ø21 × 1.5 on top, Ø7.2 thread hole (thread measured 6.72, chrome
+  plate 9.6, thread length 5.5, nut 2.25). The seat's depth is the switch's
+  thread budget: 2.0 mm of material for washer and nut leaves 0.8 mm spare, and
+  it puts the cap's bottom at the dome's apex instead of 0.4 mm above it.
 - Speaker: pad 34 × 44 on the right flank, 8 mm forward of the flank's
   centre, Ø1.2 grille. The pocket is cut against the shell shrunk by 1.5 mm,
   not as a straight prism, so it follows the curve and cannot break through.
