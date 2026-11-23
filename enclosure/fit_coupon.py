@@ -52,14 +52,14 @@ def build() -> object:
     plate = Pos(0, 0, PLATE_T / 2) * Box(PLATE_W, PLATE_H, PLATE_T)
     top = PLATE_T
 
-    # Display: pocket, window and one screw pilot.
-    dx, dy = -42.0, 16.0
+    # Display: the opening the board sits in, and the 1 mm lip its glass rests
+    # on. The top face stands in for the rebate's floor, so the board is pushed
+    # in from below.
+    dx, dy = -42.0, 20.0
     plate -= _prism(Pos(dx, dy) * RectangleRounded(
-        p.DISPLAY_POCKET_W, p.DISPLAY_POCKET_H, 1.5), top, top - p.DISPLAY_POCKET_D)
-    plate -= _prism(Pos(dx, dy) * Circle(p.DISPLAY_WINDOW / 2 + 0.3),
-                    top - p.DISPLAY_POCKET_D, -1.0)
-    plate -= _prism(Pos(dx + 14.75, dy + 14.75) * Circle(p.DISPLAY_PILOT / 2),
-                    top - p.DISPLAY_POCKET_D, -1.0)
+        p.DISPLAY_OPENING_W, p.DISPLAY_OPENING_H, 1.5), top - p.DISPLAY_LIP, -1.0)
+    plate -= _prism(Pos(dx, dy - p.DISPLAY_GLASS_SHIFT) * Circle(
+        p.DISPLAY_WINDOW / 2), top, top - p.DISPLAY_LIP)
 
     # LED window and strip pocket.
     lx, ly = -42.0, -24.0
@@ -70,7 +70,7 @@ def build() -> object:
         top - p.STRIP_POCKET_D, -1.0)
 
     # Microphone hole.
-    plate -= _prism(Pos(-42.0, -2.0) * Circle(p.MIC_HOLE / 2), top, -1.0)
+    plate -= _prism(Pos(-42.0, -6.0) * Circle(p.MIC_HOLE / 2 + 0.1), top, -1.0)
 
     # Button seat and thread hole.
     bx, by = 16.0, 26.0

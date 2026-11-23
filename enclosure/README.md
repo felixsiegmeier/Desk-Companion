@@ -61,14 +61,20 @@ shared, the base follows the footprint.
 Front is `-Y`, up is `+Z`, the floor is `z = 0`.
 
 - Faceplate 64 × 64 in a 2.1 mm rebate, its face 0.1 mm behind the body's front.
-- Display: Ø33.4 window, 39.2 × 37.2 × 2.8 pocket, four M2 pilots on a 29.5
-  square, centre at `z = 43`.
+- Display: a 36.8 × 44.7 through-opening at `z = 42`, narrowed to a Ø33.4
+  window in the front millimetre; the glass's rim rests on that lip. The board
+  and its 8 mm header hang in the cavity, so the module's depth (4.3 mm, 5.4
+  with the tallest part on its back) never has to be pocketed. The window sits
+  1.15 mm below the opening's centre because the glass is off-centre on the
+  board: its top is 38.7 mm above the board's bottom edge.
 - LED: the strip is 57 × 10.5 and its eight LEDs occupy 54.5 × 5 flush with
   one long edge; the other half carries the resistors. Pocket 57.7 × 11.2 × 2.6
   at `z = 9.25`, the LED row (and the 54 × 4.6 bar) at `z = 12`. Faceplate
   aperture 54.6 × 5.2, diffuser 54 × 4.6 glued into it. A 56 × 8 slot behind the
   board takes the cables from the back pads; the board lands on its 1.25 mm rim.
-- Microphone Ø2.2 at `z = 22`, on a Ø16 tube 12 mm behind the wall.
+- Microphone Ø2.2 at `(-26.5, 22)`, beside the display: the board is glued
+  face-down on a Ø14 pad 2 mm behind the block. Behind the opening there is no
+  room - the display's back reaches 0.4 mm past the block's back.
 - Button seat Ø21 × 1.2 on top, Ø7.2 thread hole (thread measured 6.72,
   chrome plate 9.6).
 - Speaker: pad 34 × 44 on the right flank, 8 mm forward of the flank's
@@ -83,11 +89,13 @@ Front is `-Y`, up is `+Z`, the floor is `z = 0`.
 
 ## Assembly order
 
-1. Display into the front pocket from the outside, 4× M2×6 into the 1.6 mm
-   pilots; the heads end flush, the faceplate hides them.
+1. Display from the front into the opening, glass rim on the 1 mm lip; a few
+   drops of hot glue along the board's edge from behind. The faceplate covers
+   it, its window is the same Ø33.4 and sits on the same centre.
 2. LED strip into its pocket with the LED row towards the display, wires
    through the rear slot. Diffuser glued into the faceplate's aperture.
-3. Microphone on the tube's end face with a foam ring, port towards the hole.
+3. Microphone glued face-down on the pad behind the block, port over the
+   hole; a foam ring around the port keeps it sealed.
 4. Speaker glued into the side pad.
 5. Faceplate: top tongue into the slot, then 2× M3×6 from inside through the
    1 mm web into the bosses.

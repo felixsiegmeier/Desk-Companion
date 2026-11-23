@@ -121,30 +121,25 @@ def _rebate(body: object) -> object:
 
 
 def _display(body: object) -> object:
-    """Cuts the display recess, window and screw pilots.
+    """Cuts the opening the display board sits in and the lip under its glass.
 
-    The module sits in a 2.8 mm deep pocket and is screwed from the front, under
-    the faceplate; the screws end flush in the block behind it.
+    The module is inserted from the front. Its board and the 8 mm header behind
+    it hang into the cavity, so the opening is a through-hole: the depth of the
+    module never has to be pocketed. Only the front millimetre narrows to the
+    visible window, and that ring is what stops the glass falling through.
 
     Args:
         body (Part): Body to cut.
 
     Returns:
-        Part: Body with the display features.
+        Part: Body with the display opening.
     """
-    back = p.Y_REBATE_BACK + p.DISPLAY_POCKET_D
-    # 1.5 mm corners: a larger radius leaves less than half a millimetre of
-    # wall to the window and the boolean punches through it.
+    lip = p.Y_REBATE_BACK + p.DISPLAY_LIP
     body -= _prism_y(Pos(0, p.DISPLAY_Z) * RectangleRounded(
-        p.DISPLAY_POCKET_W, p.DISPLAY_POCKET_H, 1.5), p.Y_REBATE_BACK, back)
-    body -= _prism_y(Pos(0, p.DISPLAY_Z) * Circle(p.DISPLAY_WINDOW / 2 + 0.3),
-                     back, p.Y_BLOCK_BACK)
-
-    half = p.DISPLAY_SCREW_SQUARE / 2
-    for dx in (-half, half):
-        for dz in (-half, half):
-            body -= _prism_y(Pos(dx, p.DISPLAY_Z + dz) * Circle(p.DISPLAY_PILOT / 2),
-                             back, p.Y_BLOCK_BACK)
+        p.DISPLAY_OPENING_W, p.DISPLAY_OPENING_H, 1.5), lip, p.Y_BLOCK_BACK)
+    # The window follows the glass, which sits 1.15 mm below the board's centre.
+    body -= _prism_y(Pos(0, p.DISPLAY_Z - p.DISPLAY_GLASS_SHIFT) * Circle(
+        p.DISPLAY_WINDOW / 2), p.Y_REBATE_BACK - 1.0, lip)
     return body
 
 
@@ -182,11 +177,14 @@ def _mic(body: object) -> object:
     Returns:
         Part: Body with the microphone mount.
     """
-    mouth = p.Y_BLOCK_BACK + 6.0
-    body += _prism_y(Pos(0, p.MIC_Z) * Circle(p.MIC_BOSS_D / 2),
-                     p.Y_BLOCK_BACK - 1.0, mouth)
-    body -= _prism_y(Pos(0, p.MIC_Z) * Circle(p.MIC_HOLE / 2 + 0.1),
-                     p.Y_REBATE_BACK, mouth)
+    # 2 mm boss, not a 6 mm tube: the board is glued onto its face and needs no
+    # more depth. It sits below the display's opening, so only its upper third
+    # reaches into the cavity.
+    mouth = p.Y_BLOCK_BACK + 2.0
+    body += _prism_y(Pos(p.MIC_X, p.MIC_Z) * Circle(p.MIC_BOSS_D / 2),
+                     p.Y_BLOCK_BACK - 0.1, mouth)
+    body -= _prism_y(Pos(p.MIC_X, p.MIC_Z) * Circle(p.MIC_HOLE / 2 + 0.1),
+                     p.Y_REBATE_BACK - 1.0, mouth)
     return body
 
 

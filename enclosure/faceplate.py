@@ -45,12 +45,11 @@ def build() -> object:
     plate = _prism_y(Pos(0, p.PLATE_Z) * RectangleRounded(
         p.PLATE_W, p.PLATE_H, p.PLATE_R), p.Y_FRONT, p.Y_REBATE_BACK)
 
-    # Display: the window is the visible aperture, the counterbore takes the
-    # module's front rim so the bezel stays thin.
-    plate -= _prism_y(Pos(0, p.DISPLAY_Z) * Circle(p.DISPLAY_WINDOW / 2),
-                      p.Y_FRONT - 1.0, p.Y_REBATE_BACK + 1.0)
-    plate -= _prism_y(Pos(0, p.DISPLAY_Z) * Circle(p.DISPLAY_POCKET_W / 2),
-                      p.Y_FRONT + 1.0, p.Y_REBATE_BACK + 1.0)
+    # The window follows the glass, not the board: the glass's centre is
+    # 1.15 mm below the board's. No counterbore - the module sits in the body's
+    # opening, not in the plate.
+    plate -= _prism_y(Pos(0, p.DISPLAY_Z - p.DISPLAY_GLASS_SHIFT) * Circle(
+        p.DISPLAY_WINDOW / 2), p.Y_FRONT - 1.0, p.Y_REBATE_BACK + 1.0)
 
     # 0.3 mm per side around the diffuser, and smaller than the body's window
     # so the window never becomes the limiting aperture.
@@ -58,7 +57,7 @@ def build() -> object:
         p.PILL_W + 2 * 0.3, p.PILL_H + 2 * 0.3, 1.0),
         p.Y_FRONT - 1.0, p.Y_REBATE_BACK + 1.0)
 
-    plate -= _prism_y(Pos(0, p.MIC_Z) * Circle(p.MIC_HOLE / 2),
+    plate -= _prism_y(Pos(p.MIC_X, p.MIC_Z) * Circle(p.MIC_HOLE / 2),
                       p.Y_FRONT - 1.0, p.Y_REBATE_BACK + 1.0)
 
     tongue = _prism_y(Pos(0, p.TONGUE_Z) * RectangleRounded(

@@ -53,14 +53,21 @@ PLATE_H = 64.0
 PLATE_Z = 34.0  #: centre height of the faceplate
 PLATE_R = 8.0
 
-DISPLAY_Z = 43.0  #: centre of the round display
-DISPLAY_WINDOW = 33.4  #: visible opening in the faceplate
-DISPLAY_POCKET_W = 39.2  #: recess for the 38.21 mm module
-DISPLAY_POCKET_H = 37.2
-DISPLAY_POCKET_D = 2.8
-DISPLAY_MODULE_D = 2.8
-DISPLAY_SCREW_SQUARE = 29.5
-DISPLAY_PILOT = 1.6
+DISPLAY_Z = 42.0  #: centre of the module's opening
+DISPLAY_WINDOW = 33.4  #: bezel opening, in the body and in the faceplate
+# Measured on the face-up module, 2026-11-23: board 36.16 x 44.1, glass
+# 35.6 x 38.4 with its flex at the bottom edge. Header at the top.
+DISPLAY_OPENING_W = 36.8  #: board 36.16 + 0.3 per side
+DISPLAY_OPENING_H = 44.7  #: board 44.1 + 0.3 per side
+# The glass's top is 38.7 mm above the board's bottom edge, so the circle's
+# centre sits 1.15 mm below the board's centre. The opening follows the board,
+# the window follows the glass.
+DISPLAY_GLASS_SHIFT = 1.15
+# Front lip the glass's rim rests on. 1 mm thick; behind it the opening is a
+# through-hole, so the board's 4.3 mm and the 8 mm header simply hang in the
+# cavity.
+DISPLAY_LIP = 1.0
+DISPLAY_MODULE_D = 5.4
 
 # Measured on the strip, 2026-11-23: the board is 57 x 10.5, the eight LEDs
 # occupy 54.5 x 5 and sit flush with one long edge, the other half carries the
@@ -88,10 +95,16 @@ PILL_WINDOW_H = 8.0
 STRIP_POCKET_D = 2.6
 DIFFUSER_T = 1.0
 
+# The board is 4.3 mm through with 1.1 mm more on its back, and the display's
+# opening is a through-hole: the module's back reaches 0.4 mm past the block's
+# back. A microphone glued to the block behind the opening would sit in front of
+# that, so the centreline between LED and display is dead. The mic goes beside
+# the display, where the block is solid and a glue pad has something to hold.
+MIC_X = -26.5
 MIC_Z = 22.0
 MIC_HOLE = 2.2
 MIC_D = 14.2  #: INMP441 board
-MIC_BOSS_D = 16.0
+MIC_BOSS_D = 14.0
 
 FACE_SCREW_X = 22.0
 FACE_SCREW_Z = 6.0
