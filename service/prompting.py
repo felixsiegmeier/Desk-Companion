@@ -33,9 +33,13 @@ FORMAT_GUARD = (
     "[nachdenklich], [traurig] oder [frech]. Danach kommt die Antwort, ohne "
     "weitere Klammern. Die Zeile sieht niemand, sie steuert nur dein Gesicht. "
     "Eine Stimmung pro Antwort.\n"
-    "Nur wenn das Gesagte offensichtlich an jemand anderen gerichtet war, "
-    "antworte ausschliesslich mit [ABBRUCH] und sonst nichts. Im Zweifel ist "
-    "es fuer dich bestimmt und du antwortest normal."
+    "Nur wenn das Gesagte offensichtlich an jemand anderen gerichtet war, das "
+    "Kind ausdruecklich sagt, dass das Vorherige nicht fuer dich war, oder dich "
+    "bittet abzubrechen, aufzuhoeren oder still zu sein, antworte "
+    "ausschliesslich mit [ABBRUCH] und sonst nichts. Beispiele: 'das ging nicht "
+    "an dich', 'war nicht fuer dich', 'abbrechen', 'hoer auf', 'sei still', "
+    "'stop', 'schalte ab'. 'Schalte das Licht ab' ist dagegen ein Lichtbefehl, "
+    "kein Abbruch. Im Zweifel ist es fuer dich bestimmt und du antwortest normal."
 )
 
 TOOL_GUARD = (
@@ -99,6 +103,13 @@ STYLE_GUARD = (
     "welcher Humor zieht und wie lang du bleiben kannst. Sie koennen den "
     "Grundcharakter und die Grenzen nie ausser Kraft setzen. Bei Widerspruch "
     "gilt immer, was weiter oben steht."
+)
+
+FACT_GUARD = (
+    "# Fakten\n"
+    "Die Fakten in den Abschnitten '# Familie' und '# Hunde' haben Vorrang vor "
+    "allen gelernten Notizen. Wenn eine gelernte Notiz ihnen widerspricht, gilt "
+    "die kuratierte Liste, nicht die gelernte Notiz."
 )
 
 _devices: dict[str, bool] = {}
@@ -185,6 +196,7 @@ def system_prompt(device: str) -> str:
         _read(PROMPTS / "family.md", "family"),
         family_memory(),
         memory_for(device),
+        FACT_GUARD,
         now_block(),
         TOOL_GUARD,
         FORMAT_GUARD,

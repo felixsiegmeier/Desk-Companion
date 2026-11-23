@@ -25,7 +25,8 @@ import body
 import button
 import diffuser
 import faceplate
-import fit_coupon
+import paper
+import testpieces
 import params
 import preview
 
@@ -162,7 +163,7 @@ def main() -> int:
         "base_b": base.build(params.BODY_B),
         "button": button.build(),
         "diffuser": diffuser.build(),
-        "fit_coupon": fit_coupon.build(),
+        **{name: build() for name, build in testpieces.TILES.items()},
     }
 
     reports = [describe(name, part) for name, part in parts.items()]
@@ -232,6 +233,7 @@ def main() -> int:
             failures.append(f"body_{suffix}: speaker wall {low:.2f}..{high:.2f} mm")
 
     print()
+    paper.main()
     if failures:
         for line in failures:
             print("FAIL", line)

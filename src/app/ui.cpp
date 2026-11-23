@@ -38,7 +38,7 @@ struct FaceParams {
 
 // The target per state. calm is the default the face returns to.
 constexpr FaceParams kCalm = {1.00f, 0.0f, 0.0f, 0.0f, 0.0f, 0.18f, 0.0f};
-constexpr FaceParams kAttentive = {1.08f, 0.0f, -1.0f, 4.0f, 3.0f, 0.10f, 0.10f};
+constexpr FaceParams kAttentive = {1.08f, 0.0f, -1.0f, 4.0f, 3.0f, 0.10f, 0.0f};
 constexpr FaceParams kWaiting = {0.92f, 0.0f, 1.0f, -1.0f, 0.0f, 0.08f, 0.0f};
 constexpr FaceParams kPondering = {0.68f, 8.0f, -6.0f, 3.0f, 11.0f, -0.10f, 0.04f};
 constexpr FaceParams kTalking = {0.90f, 0.0f, 0.0f, 2.0f, 2.0f, 0.45f, 0.18f};
@@ -237,7 +237,8 @@ void updateInk(uint32_t now) {
       break;
     }
     case State::kListening:
-      gInk = canvas.color565(200, 245, 225);
+      // Clearly mint, not white: at a glance the face must say "I hear you".
+      gInk = canvas.color565(70, 250, 195);
       break;
     case State::kThinking:
       gInk = canvas.color565(240, 228, 200);
@@ -272,9 +273,12 @@ void drawFace(uint32_t now) {
   gFaceParams.mouthCurve += (target.mouthCurve - gFaceParams.mouthCurve) * k;
   gFaceParams.mouthOpen += (target.mouthOpen - gFaceParams.mouthOpen) * k;
 
-  // The mouth follows the audio with a short attack so it does not flicker at
-  // speech rate, but fast enough to read as speaking.
-  const float wanted = gLevel > 0.02f ? 0.16f + gLevel * 0.80f : target.mouthOpen;
+  // The mouth follows playback only. In listening the microphone level still
+  // moves the strip, but Roboter must not look as if he were talking.
+  const bool speaking = gState == State::kSpeaking;
+  const float wanted = speaking && gLevel > 0.02f
+                           ? 0.16f + gLevel * 0.80f
+                           : target.mouthOpen;
   gMouth += (wanted - gMouth) * (1.0f - expf(-dt / 0.035f));
 
   const float blink = blinkOpen(now);
@@ -362,8 +366,9 @@ void drawStick(uint32_t now) {
     if (static_cast<int32_t>(now - gOverrideUntil) >= 0) {
       gOverrideOn = false;
     } else {
-      // A very slow breath keeps it from looking like a stuck pixel.
-      const float breathe = 0.88f + 0.12f * sinf(now / 1800.0f * kTwoPi);
+      // A very slow breath keeps it from looking like a stuck pixel. The range
+      // is narrow now: colour requests should read at full strength.
+      const float breathe = 0.96f + 0.04f * sinf(now / 1800.0f * kTwoPi);
       for (uint16_t i = 0; i < kN; ++i) {
         const uint8_t segment = static_cast<uint8_t>(i * gOverrideCount / kN);
         const uint8_t* rgb = gOverrideRgb + segment * 3;
@@ -388,14 +393,15 @@ void drawStick(uint32_t now) {
     }
     case State::kListening: {
       // Two pulses running from the outer ends towards the middle: the row
-      // reads as a pair of ears opening. The level widens the glow.
+      // reads as a pair of ears opening. Pure teal and a higher floor keep it
+      // clearly apart from the warm idle glow, even through the diffuser.
       const float front = fmodf(now / 260.0f, kHalf + 0.5f);
-      const float gain = 0.30f + 1.5f * gStripLevel;
+      const float gain = 0.55f + 1.20f * gStripLevel;
       for (uint16_t i = 0; i < kN; ++i) {
         const float edgeRef = (i < kN / 2) ? 0.0f : static_cast<float>(kN - 1);
         const float fromEdge = fabsf(static_cast<float>(i) - edgeRef);
         const float glow = expf(-fabsf(fromEdge - front) * 1.1f);
-        strip.setPixelColor(i, dim(40, 220, 160, (0.12f + glow) * gain));
+        strip.setPixelColor(i, dim(0, 230, 180, (0.16f + 0.84f * glow) * gain));
       }
       break;
     }

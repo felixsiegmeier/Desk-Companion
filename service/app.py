@@ -444,6 +444,11 @@ async def run_turn(audio: bytes, voice: str, device: str,
         await prepare(dev)
         transcript = await stt.transcribe(audio)
         t_stt = time.monotonic() - started
+        # An explicit "not for you" or "stop" ends the turn before the model
+        # runs, so no tool can fire and the device goes straight back to idle.
+        if speech.is_abort_request(transcript):
+            print(f"turn[{dev}]: abgebrochen | {transcript!r}", flush=True)
+            return Response(status_code=204)
         if not transcript:
             transcript = ""
             emotion = "neutral"
@@ -825,7 +830,7 @@ def mobile_app() -> str:
 async def light(device: str = Query(default=""),
                 colors: str = Query(default="weiss"),
                 rgb: str = Query(default=""),
-                level: float = Query(default=0.8),
+                level: float = Query(default=1.0),
                 seconds: int = Query(default=60)) -> dict:
     """Sets the LED strip from the phone page.
 

@@ -51,10 +51,18 @@ The viewer has no file dialog: it displays whatever a Python process sends with
 | `base_b.stl` | 92.0 × 69.1 × 3.2 | 12.4 cm³ | fits `body_b` only |
 | `button.stl` | Ø20 × 9.0 | 2.1 cm³ | fits both |
 | `diffuser.stl` | 54.0 × 4.6 × 1.0 | 0.3 cm³ | fits both |
-| `fit_coupon.stl` | 150 × 100 × 26 | 82.0 cm³ | print this first |
+| `tile_display.stl` | 48.8 × 56.7 × 3.5 | 4.7 cm³ | the display's opening and lip |
+| `tile_led.stl` | 65.7 × 19.2 × 6.0 | 4.4 cm³ | the strip pocket |
+| `tile_button.stl` | 30 × 30 × 6.0 | 4.8 cm³ | seat and thread hole |
 
 The two bodies differ only in silhouette; faceplate, button and diffuser are
 shared, the base follows the footprint.
+
+`export/paper/` holds two 1:1 PDFs, the faceplate's front and the body's front.
+Print them without scaling and lay the parts on top - the window, the LED bar and
+the microphone hole can be checked for two sheets of paper. The 50 mm bar proves
+the scale. The tiles exist because a single coupon with every interface weighed
+82 g and took hours; each tile carries one interface and a few grams.
 
 ## Layout
 
@@ -116,8 +124,8 @@ Front is `-Y`, up is `+Z`, the floor is `z = 0`.
   visible shell.
 - The cavity ceiling is a flat bridge about 50 × 34 mm at `z = H - 3.5`. If it
   sags, support the inside only.
-- The USB-C opening bridges 13 mm on its top edge. If it sags, chamfer it, do
-  not add supports, and check the coupon first.
+- The USB-C opening bridges 13 mm on its top edge. If it sags, chamfer it and
+  do not add supports.
 - The vents are vertical for that reason: a horizontal slot would bridge its own
   length, a vertical one only its 3 mm width.
 - `body_a` is 81.7 mm tall, not 82: the apex is a small flat hidden under the
@@ -177,9 +185,10 @@ Each one has a reason; none is cosmetic.
   being a sealed box, not enough to cool a sustained 5 W. If the amplifier turns
   out to run hot, add a third row rather than widening these.
 
-- Fit 0.3 mm is untested on the printer. `fit_coupon.stl` carries every
-  interface: display ring with pilot, LED window, button seat, USB-C recess and
-  opening, M3 insert boss, faceplate screw pocket, mic hole.
+- The fits are measured, not guessed: faceplate 64.0 in a 64.6 rebate, the M3
+  insert in Ø4.6, the strip in a 57.7 x 11.2 pocket, the display's board in
+  36.8 x 44.7. The three tiles re-check the ones that changed without printing
+  a body.
 - The grille's hole pattern is a plain ellipse; the reference has a finer,
   denser grid.
 - Cable routing inside is undefined beyond "generous cavity".

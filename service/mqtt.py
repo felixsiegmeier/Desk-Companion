@@ -26,16 +26,16 @@ PORT = int(os.environ.get("MQTT_PORT", "1883"))
 # Colour names the model may use. Mapping here, not in the prompts: the model
 # should pick a word, the service decides what a word looks like.
 COLOURS = {
-    "weiss": (255, 250, 235),
-    "warmweiss": (255, 214, 170),
-    "rot": (255, 40, 30),
-    "orange": (255, 130, 30),
-    "gelb": (255, 220, 60),
-    "gruen": (60, 220, 90),
-    "tuerkis": (40, 220, 190),
-    "blau": (40, 120, 255),
-    "violett": (170, 80, 255),
-    "rosa": (255, 110, 180),
+    "weiss": (255, 252, 240),
+    "warmweiss": (255, 210, 150),
+    "rot": (255, 0, 0),
+    "orange": (255, 90, 0),
+    "gelb": (255, 210, 0),
+    "gruen": (0, 230, 40),
+    "tuerkis": (0, 220, 200),
+    "blau": (0, 80, 255),
+    "violett": (150, 0, 255),
+    "rosa": (255, 40, 140),
 }
 
 
@@ -153,7 +153,7 @@ async def volume(device: str, step: int) -> None:
     await publish_async(f"desk/{device}/volume", str(step))
 
 
-async def set_light(device: str, colours: list[str] | str, level: float = 0.8,
+async def set_light(device: str, colours: list[str] | str, level: float = 1.0,
                     seconds: int = 60) -> str:
     """Sets the LED strip of a device.
 
@@ -188,7 +188,7 @@ async def set_light(device: str, colours: list[str] | str, level: float = 0.8,
 
 
 async def set_light_rgb(device: str, rgb: tuple[int, int, int],
-                        level: float = 0.8, seconds: int = 60) -> str:
+                        level: float = 1.0, seconds: int = 60) -> str:
     """Sets the strip to a free colour from the phone's colour picker.
 
     Args:

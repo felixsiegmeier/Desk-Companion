@@ -78,7 +78,9 @@ TOOLS = [{
                 },
                 "level": {
                     "type": "number",
-                    "description": "Helligkeit von 0 bis 1",
+                    "description": (
+                        "Helligkeit von 0 bis 1; ohne Angabe volle Helligkeit"
+                    ),
                 },
                 "seconds": {
                     "type": "integer",
@@ -362,6 +364,52 @@ TOOLS = [{
 }]
 
 ABORT_TAG = "abbruch"
+
+# A child saying "that was not for you" or "stop" is not a conversation turn.
+# The patterns stay narrow: a false abort is worse than an extra answer.
+_ABORT_NOT_FOR_ME = re.compile(
+    r"\b(?:ging|war|ist)\s+(?:gerade\s+)?nicht\s+(?:an|fuer|für)\s+dich\b",
+    re.IGNORECASE,
+)
+_ABORT_REQUEST = re.compile(
+    r"\b(?:abbrechen|abbruch|abruch|brich\s+ab|brech\s+ab)\b"
+    r"|\b(?:sei\s+still|sei\s+ruhig|sei\s+leise)\b"
+    r"|\b(?:hoer|hör)\s+auf\b"
+    r"|\b(?:stop|stopp)\b"
+    r"|\bignorier(?:e)?\s+das\b",
+    re.IGNORECASE,
+)
+_ABORT_SCHALTE = re.compile(
+    r"\bschalt(?:e)?\s+(?:(?:mal|bitte|doch|jetzt)\s+)*ab\b",
+    re.IGNORECASE,
+)
+_LIGHT_WORDS = (
+    "licht", "lampe", "leuchte", "led", "streifen", "wohnzimmer", "kueche",
+    "küche", "flur", "garage", "schlafzimmer", "kinderzimmer", "esstisch",
+    "deckenlampe", "schranklicht", "nachtlicht",
+)
+
+
+def is_abort_request(text: str) -> bool:
+    """Tells whether the child explicitly asked to cancel the turn.
+
+    Covers the case the model kept missing: the speech was not for Roboter, or
+    Roboter should stop. "Schalte ab" aborts; "schalte das Licht ab" stays a
+    light command.
+
+    Args:
+        text (str): What the child said.
+
+    Returns:
+        bool: True when the turn should end silently.
+    """
+    lowered = (text or "").lower()
+    if _ABORT_NOT_FOR_ME.search(lowered) or _ABORT_REQUEST.search(lowered):
+        return True
+    if _ABORT_SCHALTE.search(lowered):
+        return not any(word in lowered for word in _LIGHT_WORDS)
+    return False
+
 
 SENTENCE_END = ".!?…"
 MIN_SENTENCE = 28   # below this, merge with the next sentence
@@ -713,7 +761,7 @@ async def execute(call: dict, device: str) -> str:
         return await mqtt.set_light(
             device,
             colours,
-            arguments.get("level", 0.8),
+            arguments.get("level", 1.0),
             arguments.get("seconds", 60),
         )
     return f"Unbekanntes Werkzeug: {name}."
