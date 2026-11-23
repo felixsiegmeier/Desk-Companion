@@ -69,7 +69,10 @@ DISPLAY_GLASS_SHIFT = 1.15
 # through-hole, so the board's 4.3 mm and the 8 mm header simply hang in the
 # cavity.
 DISPLAY_LIP = 1.0
-DISPLAY_MODULE_D = 5.4
+DISPLAY_BOARD_W = 36.16
+DISPLAY_BOARD_H = 44.1
+DISPLAY_BOARD_D = 4.3  #: board and glass
+DISPLAY_MODULE_D = 5.4  #: with the tallest part on its back
 
 # Measured on the strip, 2026-11-23: the board is 57 x 10.5, the eight LEDs
 # occupy 54.5 x 5 and sit flush with one long edge, the other half carries the
@@ -81,6 +84,7 @@ PILL_Z = 12.0  #: centre of the LED row and of the bar
 LED_ROW_H = 5.0
 STRIP_W = 57.0
 STRIP_H = 10.5
+STRIP_T = 2.5
 STRIP_FIT = 0.35  #: per side in the pocket
 STRIP_POCKET_W = STRIP_W + 2 * STRIP_FIT
 STRIP_POCKET_H = STRIP_H + 2 * STRIP_FIT
@@ -92,9 +96,9 @@ STRIP_Z = PILL_Z + LED_ROW_H / 2 - STRIP_H / 2
 # only 8 high, which leaves the board a 1.25 mm rim above and below to land on.
 PILL_WINDOW_W = 56.0
 PILL_WINDOW_H = 8.0
-# Measured 2.5 mm through, plus 0.1 so the front sits just behind the rebate's
-# floor instead of holding the faceplate off.
-STRIP_POCKET_D = 2.6
+# 0.1 more than the board, so its front sits just behind the rebate's floor
+# instead of holding the faceplate off.
+STRIP_POCKET_D = STRIP_T + 0.1
 DIFFUSER_T = 1.0
 
 # The board is 4.3 mm through with 1.1 mm more on its back, and the display's
@@ -104,8 +108,10 @@ DIFFUSER_T = 1.0
 # the display, where the block is solid and a glue pad has something to hold.
 MIC_X = 0.0
 MIC_Z = 70.0  #: above the faceplate, 3.7 mm over its edge
+MIC_FACE = 0.1  #: the pad's face sits this far behind the cavity's front
 MIC_HOLE = 2.2
 MIC_D = 14.2  #: INMP441 board
+MIC_BOARD_T = 1.2
 MIC_BOSS_D = 12.0
 
 # Beside the display's lower flanks, not at the bottom: the LED pocket owns the
@@ -136,6 +142,12 @@ BUTTON_SEAT_DEPTH = 1.2
 BUTTON_CAP_D = 20.0
 BUTTON_CAP_H = 9.0
 BUTTON_ACTUATOR = 6.4  #: measured; the cap's pocket fits the actuator
+BUTTON_PLATE_D = 9.6  #: chrome plate behind the cap, measured
+BUTTON_PLATE_T = 1.2
+BUTTON_THREAD_D = 6.72  #: measured across the thread
+BUTTON_THREAD_L = 5.0
+BUTTON_NUT_D = 11.8
+BUTTON_NUT_T = 2.4
 # 7.2 left no travel: the cap bottomed out on the switch and could not be
 # pressed. Measured travel needed 3 mm, so 4.2.
 BUTTON_ACTUATOR_DEPTH = 4.2
@@ -150,7 +162,10 @@ BASE_BOSS_H = 6.5
 BASE_INSERT_D = 4.6  #: Ruthex RX-M3x5.7
 BASE_INSERT_DEPTH = 5.7
 BASE_SCREW_CLEAR = 3.4
-BASE_BOSSES = ((-36.0, -24.0), (36.0, -24.0), (-36.0, 24.0), (36.0, 24.0))
+# The front pair sits at x = +-35, not +-30: at 30 their 9 mm width reaches into
+# the LED strip's pocket (x +-28.85, z 3.65 .. 14.85) and filled its lower
+# corners, so the strip would not have gone in.
+BASE_BOSS_X = 35.0
 FEET_D = 10.0
 FEET = ((-32.0, -18.0), (32.0, -18.0), (-32.0, 18.0), (32.0, 18.0))
 
@@ -296,13 +311,16 @@ BODY_A = BodySpec(
     depth_pow=1.4,
 )
 
+# 82, not 80: the cavity ceiling is height - 3.5, and above the display module
+# (top 62.35) the 14.2 mm microphone board needs 14.15 mm, so B lacked exactly the
+# two millimetres it was shorter.
 BODY_B = BodySpec(
     name="b",
     width_bottom=97.0,
     width_top=78.0,
     depth_bottom=74.0,
     depth_top=61.0,
-    height=80.0,
+    height=82.0,
     dome_start=68.0,
     width_pow=0.8,
     depth_pow=0.85,

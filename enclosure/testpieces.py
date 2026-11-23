@@ -85,7 +85,7 @@ def led() -> object:
     plate = Pos(0, 0, LED_T / 2) * Box(
         p.STRIP_POCKET_W + 8.0, p.STRIP_POCKET_H + 8.0, LED_T)
     plate -= _prism(Pos(0, 0) * RectangleRounded(
-        p.STRIP_POCKET_W, p.STRIP_POCKET_H, 2.0),
+        p.STRIP_POCKET_W, p.STRIP_POCKET_H, 1.0),
         LED_T - p.STRIP_POCKET_D, LED_T + 1.0)
     plate -= _prism(Pos(0, 0) * RectangleRounded(
         p.PILL_WINDOW_W, p.PILL_WINDOW_H, 1.0), -1.0, LED_T - p.STRIP_POCKET_D)

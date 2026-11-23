@@ -86,8 +86,9 @@ def base_bosses(spec: p.BodySpec) -> list[tuple[float, float]]:
         list[tuple[float, float]]: Four (x, y) centres.
     """
     box = p.inner_section(spec, 4.0).bounding_box()
-    return [(-30.0, box.min.Y + 9.0), (30.0, box.min.Y + 9.0),
-            (-30.0, box.max.Y - 9.0), (30.0, box.max.Y - 9.0)]
+    x = p.BASE_BOSS_X
+    return [(-x, box.min.Y + 9.0), (x, box.min.Y + 9.0),
+            (-x, box.max.Y - 9.0), (x, box.max.Y - 9.0)]
 
 
 def _front_block() -> object:
@@ -157,14 +158,34 @@ def _led(body: object) -> object:
         Part: Body with the LED features.
     """
     floor = p.Y_REBATE_BACK + p.STRIP_POCKET_D
+    # 1 mm corners, not 2: at 2 the rounded corner cuts 0.3 mm into the strip's
+    # square corner and the board would not sit flat.
     body -= _prism_y(Pos(0, p.STRIP_Z) * RectangleRounded(
-        p.STRIP_POCKET_W, p.STRIP_POCKET_H, 2.0), p.Y_REBATE_BACK, floor)
+        p.STRIP_POCKET_W, p.STRIP_POCKET_H, 1.0), p.Y_REBATE_BACK, floor)
     body -= _prism_y(Pos(0, p.STRIP_Z) * RectangleRounded(
         p.PILL_WINDOW_W, p.PILL_WINDOW_H, 1.0), floor, p.Y_BLOCK_BACK)
     return body
 
 
-def _mic(body: object, shell: object) -> object:
+def mic_face(spec: p.BodySpec) -> float:
+    """Returns the y of the flat face the microphone board is glued to.
+
+    The board's upper corner must stay inside the cavity, and above the block the
+    dome's front rules that. Body B's dome rises later and leans further, so its
+    face sits 2 mm deeper than A's.
+
+    Args:
+        spec (p.BodySpec): Silhouette in use.
+
+    Returns:
+        float: y of the pad's face.
+    """
+    top = p.MIC_Z + p.MIC_D / 2
+    cave = p.inner_section(spec, min(top, spec.cavity_ceiling() - 0.1))
+    return max(p.Y_BLOCK_BACK + 0.1, cave.bounding_box().min.Y + p.MIC_FACE)
+
+
+def _mic(body: object, shell: object, spec: p.BodySpec) -> object:
     """Cuts the sound hole and the pad the microphone is glued to.
 
     The hole sits above the faceplate, in the body, not in the plate. Behind it
@@ -180,7 +201,7 @@ def _mic(body: object, shell: object) -> object:
         Part: Body with the microphone hole and pad.
     """
     guard = offset(shell, -p.WALL)
-    face = p.Y_BLOCK_BACK + 0.1  # 0.1 behind the block, so the pad merges
+    face = mic_face(spec)
     pad = _prism_y(Pos(p.MIC_X, p.MIC_Z) * Circle(p.MIC_BOSS_D / 2),
                    p.Y_FRONT, face) & guard
     if pad is not None:
@@ -353,7 +374,7 @@ def build(spec: p.BodySpec) -> object:
     body = _rebate(body)
     body = _display(body)
     body = _led(body)
-    body = _mic(body, shell)
+    body = _mic(body, shell, spec)
     body = _face_screws(body)
     body = _tongue(body)
     body = _button(body, spec)

@@ -185,6 +185,20 @@ def front() -> Sheet:
     sheet.circle(p.MIC_X, p.MIC_Z, p.MIC_HOLE / 2)
     for sx in (-p.FACE_SCREW_X, p.FACE_SCREW_X):
         sheet.circle(sx, p.FACE_SCREW_Z, p.FACE_POCKET_D / 2, dash="2 1", width=0.2)
+    # Bought parts, dashed: lay them on the sheet and the collisions show.
+    sheet.rect(-p.DISPLAY_BOARD_W / 2, p.DISPLAY_Z - p.DISPLAY_BOARD_H / 2,
+               p.DISPLAY_BOARD_W, p.DISPLAY_BOARD_H, dash="2 1", width=0.2)
+    sheet.rect(-p.STRIP_W / 2, p.STRIP_Z - p.STRIP_H / 2,
+               p.STRIP_W, p.STRIP_H, dash="2 1", width=0.2)
+    sheet.rect(-p.MIC_D / 2, p.MIC_Z - p.MIC_D / 2, p.MIC_D, p.MIC_D,
+               dash="2 1", width=0.2)
+    top = spec.height - p.BUTTON_SEAT_DEPTH
+    sheet.circle(0, top, p.BUTTON_NUT_D / 2, dash="1 1", width=0.2)
+    sheet.circle(0, top, p.BUTTON_PLATE_D / 2, dash="2 1", width=0.2)
+    sheet.text(-16, 46, "Display 36,16 x 44,1")
+    sheet.text(-24, p.STRIP_Z + 6.4, "Streifen 57 x 10,5")
+    sheet.text(p.MIC_D / 2 + 2, p.MIC_Z + 5.5, "Board 14,2")
+    sheet.text(9, top - 1, "Schalter")
     sheet.text(p.MIC_X + 6, p.MIC_Z - 1, "Mikro Ø2,2")
     sheet.text(-18, 63, "Display-Ausschnitt 36,8 x 44,7")
     sheet.text(-28, 2, "LED-Tasche 57,7 x 11,2 / Fenster 56 x 8")

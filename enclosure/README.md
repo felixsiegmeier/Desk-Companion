@@ -44,12 +44,12 @@ The viewer has no file dialog: it displays whatever a Python process sends with
 
 | File | Size | Volume | Notes |
 | --- | --- | --- | --- |
-| `body_a.stl` | 95.0 × 72.1 × 81.7 | 57.7 cm³ | belly low, tight taper |
-| `body_b.stl` | 97.0 × 74.1 × 79.7 | 58.0 cm³ | fuller mid-body, rounder |
-| `faceplate.stl` | 64.0 × 64.0 × 2.1 | 4.9 cm³ | fits both bodies |
+| `body_a.stl` | 95.0 × 72.1 × 81.7 | 55.2 cm³ | belly low, tight taper |
+| `body_b.stl` | 97.0 × 74.1 × 81.7 | 55.1 cm³ | fuller mid-body, rounder |
+| `faceplate.stl` | 64.0 × 64.0 × 2.1 | 5.7 cm³ | fits both bodies |
 | `base_a.stl` | 89.5 × 66.8 × 3.2 | 11.7 cm³ | fits `body_a` only |
 | `base_b.stl` | 92.0 × 69.1 × 3.2 | 12.4 cm³ | fits `body_b` only |
-| `button.stl` | Ø20 × 9.0 | 2.1 cm³ | fits both |
+| `button.stl` | Ø20 × 9.0 | 2.2 cm³ | fits both |
 | `diffuser.stl` | 54.0 × 4.6 × 1.0 | 0.3 cm³ | fits both |
 | `tile_display.stl` | 48.8 × 56.7 × 3.5 | 4.7 cm³ | the display's opening and lip |
 | `tile_led.stl` | 65.7 × 19.2 × 6.0 | 4.4 cm³ | the strip pocket |
@@ -77,7 +77,7 @@ Front is `-Y`, up is `+Z`, the floor is `z = 0`.
   board: its top is 38.7 mm above the board's bottom edge.
 - LED: the strip is 57 × 10.5 and its eight LEDs occupy 54.5 × 5 flush with
   one long edge; the other half carries the resistors. Pocket 57.7 × 11.2 × 2.6
-  at `z = 9.25`, the LED row (and the 54 × 4.6 bar) at `z = 12`. Faceplate
+  at `z = 9.25` with 1 mm corners, the LED row (and the 54 × 4.6 bar) at `z = 12`. Faceplate
   aperture 54.6 × 5.2, diffuser 54 × 4.6 glued into it. A 56 × 8 slot behind the
   board takes the cables from the back pads; the board lands on its 1.25 mm rim.
 - Microphone Ø2.2 at `(0, 70)`, above the faceplate, in the body - the plate
@@ -92,7 +92,8 @@ Front is `-Y`, up is `+Z`, the floor is `z = 0`.
   not as a straight prism, so it follows the curve and cannot break through.
 - USB-C: 13 × 7 opening in a 16 × 10 × 1.2 flange recess, right flank at
   `z = 13`.
-- Base: 2 mm plate flush in the floor opening, four M3 insert bosses.
+- Base: 2 mm plate flush in the floor opening, four M3 insert bosses at
+  `x = ±35` - at ±30 their 9 mm width reached into the LED pocket.
 - Vents: 5 slots 3 x 12 on the back at `z = 60`, 5 slots 3 x 8 at `z = 14`,
   pitch 6.5. Vertical, so the top edge is a 3 mm bridge; 3.5 mm pillars
   between them keep the shell stiff.
@@ -190,6 +191,11 @@ Each one has a reason; none is cosmetic.
   being a sealed box, not enough to cool a sustained 5 W. If the amplifier turns
   out to run hot, add a third row rather than widening these.
 
+- The bought parts are modelled as placeholder prisms (`mockups.py`) at their
+  installed positions and checked in all 36 pairs against the body, the plate,
+  the base, the diffuser and the button. That is the check that found the
+  faceplate's screw boss inside the LED strip, the base boss inside its pocket
+  and the LED pocket's corner radius.
 - The fits are measured, not guessed: faceplate 64.0 in a 64.6 rebate, the M3
   insert in Ø4.6, the strip in a 57.7 x 11.2 pocket, the display's board in
   36.8 x 44.7. The three tiles re-check the ones that changed without printing

@@ -25,6 +25,7 @@ import body
 import button
 import diffuser
 import faceplate
+import mockups
 import paper
 import testpieces
 import params
@@ -184,6 +185,30 @@ def main() -> int:
             interference(f"body_{suffix} vs button", parts[f"body_{suffix}"], parts["button"]),
             interference(f"body_{suffix} vs diffuser", parts[f"body_{suffix}"], parts["diffuser"]),
         ])
+
+    print("\npart checks: bought parts as placeholders, every pair")
+    for suffix, spec in (("a", params.BODY_A), ("b", params.BODY_B)):
+        solids = {
+            f"body_{suffix}": parts[f"body_{suffix}"],
+            "faceplate": parts["faceplate"],
+            "base": parts[f"base_{suffix}"],
+            "diffuser": parts["diffuser"],
+            **{name: build() for name, build in mockups.MOCKS.items()},
+            **{name: build(spec) for name, build in mockups.BODY_MOCKS.items()},
+        }
+        # The speaker's frame is designed to bridge the curved flank, and its
+        # size is not measured; its wall over the cone is checked separately.
+        solids.pop("speaker", None)
+        names = list(solids)
+        hits = 0
+        for index, first in enumerate(names):
+            for second in names[index + 1:]:
+                found = interference(f"{first} vs {second}",
+                                     solids[first], solids[second])
+                hits += found is not None
+                if found:
+                    failures.append(found)
+        print(f"  body_{suffix}: {len(names) * (len(names) - 1) // 2} pairs, {hits} hits")
 
     if args.no_stl:
         print("\nno export requested")
