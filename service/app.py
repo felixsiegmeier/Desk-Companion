@@ -970,7 +970,8 @@ async def nightlight(device: str = Query(default=""),
 
 
 @app.get("/turns")
-def turns(device: str = Query(default=""), n: int = Query(default=20)) -> dict:
+def list_turns(device: str = Query(default=""),
+               n: int = Query(default=20)) -> dict:
     """Returns the last finished conversations of a device.
 
     Reads the turn log, which holds what was said and what the robot answered.
