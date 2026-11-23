@@ -61,7 +61,7 @@ shared, the base follows the footprint.
 Front is `-Y`, up is `+Z`, the floor is `z = 0`.
 
 - Faceplate 64 × 64 in a 2.1 mm rebate, its face 0.1 mm behind the body's front.
-- Display: a 36.8 × 44.7 through-opening at `z = 42`, narrowed to a Ø33.4
+- Display: a 36.8 × 44.7 through-opening at `z = 40`, narrowed to a Ø33.4
   window in the front millimetre; the glass's rim rests on that lip. The board
   and its 8 mm header hang in the cavity, so the module's depth (4.3 mm, 5.4
   with the tallest part on its back) never has to be pocketed. The window sits
@@ -72,9 +72,11 @@ Front is `-Y`, up is `+Z`, the floor is `z = 0`.
   at `z = 9.25`, the LED row (and the 54 × 4.6 bar) at `z = 12`. Faceplate
   aperture 54.6 × 5.2, diffuser 54 × 4.6 glued into it. A 56 × 8 slot behind the
   board takes the cables from the back pads; the board lands on its 1.25 mm rim.
-- Microphone Ø2.2 at `(-26.5, 22)`, beside the display: the board is glued
-  face-down on a Ø14 pad 2 mm behind the block. Behind the opening there is no
-  room - the display's back reaches 0.4 mm past the block's back.
+- Microphone Ø2.2 at `(0, 70)`, above the faceplate, in the body - the plate
+  has no hole. The board is glued on a Ø12 pad 8 mm behind the shell; the pad is
+  cut against the shell shrunk by one wall, so it follows the dome instead of
+  poking through it. It only fits because the display sits 2 mm lower: above the
+  module the cavity is 14.15 mm high and the board is 14.2.
 - Button seat Ø21 × 1.2 on top, Ø7.2 thread hole (thread measured 6.72,
   chrome plate 9.6).
 - Speaker: pad 34 × 44 on the right flank, 8 mm forward of the flank's
@@ -94,7 +96,7 @@ Front is `-Y`, up is `+Z`, the floor is `z = 0`.
    it, its window is the same Ø33.4 and sits on the same centre.
 2. LED strip into its pocket with the LED row towards the display, wires
    through the rear slot. Diffuser glued into the faceplate's aperture.
-3. Microphone glued face-down on the pad behind the block, port over the
+3. Microphone glued face-down on the pad 8 mm behind the shell, port over the
    hole; a foam ring around the port keeps it sealed.
 4. Speaker glued into the side pad.
 5. Faceplate: top tongue into the slot, then 2× M3×6 from inside through the

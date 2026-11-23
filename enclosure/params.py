@@ -53,7 +53,9 @@ PLATE_H = 64.0
 PLATE_Z = 34.0  #: centre height of the faceplate
 PLATE_R = 8.0
 
-DISPLAY_Z = 42.0  #: centre of the module's opening
+DISPLAY_Z = 40.0  #: centre of the module's opening; 2 mm lower than first
+# planned, because above the module the cavity is only 14.15 mm high and the
+# microphone board is 14.2 - the two millimetres come from the display.
 DISPLAY_WINDOW = 33.4  #: bezel opening, in the body and in the faceplate
 # Measured on the face-up module, 2026-11-23: board 36.16 x 44.1, glass
 # 35.6 x 38.4 with its flex at the bottom edge. Header at the top.
@@ -100,11 +102,11 @@ DIFFUSER_T = 1.0
 # back. A microphone glued to the block behind the opening would sit in front of
 # that, so the centreline between LED and display is dead. The mic goes beside
 # the display, where the block is solid and a glue pad has something to hold.
-MIC_X = -26.5
-MIC_Z = 22.0
+MIC_X = 0.0
+MIC_Z = 70.0  #: above the faceplate, 3.7 mm over its edge
 MIC_HOLE = 2.2
 MIC_D = 14.2  #: INMP441 board
-MIC_BOSS_D = 14.0
+MIC_BOSS_D = 12.0
 
 FACE_SCREW_X = 22.0
 FACE_SCREW_Z = 6.0

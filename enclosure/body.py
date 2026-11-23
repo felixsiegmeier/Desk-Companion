@@ -164,27 +164,29 @@ def _led(body: object) -> object:
     return body
 
 
-def _mic(body: object) -> object:
-    """Cuts the sound hole and adds the tube the microphone sits on.
+def _mic(body: object, shell: object) -> object:
+    """Cuts the sound hole and the pad the microphone is glued to.
 
-    The module is 14.2 mm across and does not fit between the display pocket and
-    the LED window, so it lives 6 mm behind the front panel on a printed tube
-    that carries the port to the hole in the faceplate.
+    The hole sits above the faceplate, in the body, not in the plate. Behind it
+    the front is no longer the thick block but the dome's shell, so the pad is
+    cut against the shell shrunk by one wall: it follows the curve instead of
+    poking through it. The board sits 8 mm behind the shell, on the pad's face.
 
     Args:
         body (Part): Body to cut.
+        shell (Part): Outer solid, used as the offset reference.
 
     Returns:
-        Part: Body with the microphone mount.
+        Part: Body with the microphone hole and pad.
     """
-    # 2 mm boss, not a 6 mm tube: the board is glued onto its face and needs no
-    # more depth. It sits below the display's opening, so only its upper third
-    # reaches into the cavity.
-    mouth = p.Y_BLOCK_BACK + 2.0
-    body += _prism_y(Pos(p.MIC_X, p.MIC_Z) * Circle(p.MIC_BOSS_D / 2),
-                     p.Y_BLOCK_BACK - 0.1, mouth)
+    guard = offset(shell, -p.WALL)
+    face = p.Y_BLOCK_BACK + 0.1  # 0.1 behind the block, so the pad merges
+    pad = _prism_y(Pos(p.MIC_X, p.MIC_Z) * Circle(p.MIC_BOSS_D / 2),
+                   p.Y_FRONT, face) & guard
+    if pad is not None:
+        body += pad
     body -= _prism_y(Pos(p.MIC_X, p.MIC_Z) * Circle(p.MIC_HOLE / 2 + 0.1),
-                     p.Y_REBATE_BACK - 1.0, mouth)
+                     p.Y_FRONT - 1.0, face + 1.0)
     return body
 
 
@@ -351,7 +353,7 @@ def build(spec: p.BodySpec) -> object:
     body = _rebate(body)
     body = _display(body)
     body = _led(body)
-    body = _mic(body)
+    body = _mic(body, shell)
     body = _face_screws(body)
     body = _tongue(body)
     body = _button(body, spec)

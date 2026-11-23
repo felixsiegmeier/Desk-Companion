@@ -69,9 +69,6 @@ def build() -> object:
         p.PILL_W + 0.6, p.PILL_H + 0.6, 1.0),
         top - p.STRIP_POCKET_D, -1.0)
 
-    # Microphone hole.
-    plate -= _prism(Pos(-42.0, -6.0) * Circle(p.MIC_HOLE / 2 + 0.1), top, -1.0)
-
     # Button seat and thread hole.
     bx, by = 16.0, 26.0
     plate -= _prism(Pos(bx, by) * Circle(p.BUTTON_SEAT_D / 2),

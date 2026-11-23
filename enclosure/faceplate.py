@@ -57,9 +57,6 @@ def build() -> object:
         p.PILL_W + 2 * 0.3, p.PILL_H + 2 * 0.3, 1.0),
         p.Y_FRONT - 1.0, p.Y_REBATE_BACK + 1.0)
 
-    plate -= _prism_y(Pos(p.MIC_X, p.MIC_Z) * Circle(p.MIC_HOLE / 2),
-                      p.Y_FRONT - 1.0, p.Y_REBATE_BACK + 1.0)
-
     tongue = _prism_y(Pos(0, p.TONGUE_Z) * RectangleRounded(
         p.TONGUE_W, p.TONGUE_H, 0.5),
         p.Y_REBATE_BACK, p.Y_REBATE_BACK + p.TONGUE_D)
