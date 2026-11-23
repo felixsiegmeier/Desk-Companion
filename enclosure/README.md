@@ -63,7 +63,9 @@ Front is `-Y`, up is `+Z`, the floor is `z = 0`.
 - Faceplate 64 × 64 in a 2.1 mm rebate, its face 0.1 mm behind the body's front.
 - Display: Ø33.4 window, 39.2 × 37.2 × 2.8 pocket, four M2 pilots on a 29.5
   square, centre at `z = 43`.
-- LED pill 54 × 10 at `z = 14`, strip pocket 56.4 × 12.4 × 1.7.
+- LED pill 54 × 10 at `z = 14`, strip pocket 56.4 × 12.4 × 1.7, window
+  55 × 11 so it never clips the strip. The faceplate's aperture is 54.6 × 10.6;
+  the diffuser (54 × 10) is glued into it.
 - Microphone Ø2.2 at `z = 22`, on a Ø16 tube 12 mm behind the wall.
 - Button seat Ø21 × 1.2 on top, Ø7.2 thread hole (thread measured 6.72,
   chrome plate 9.6).
@@ -81,7 +83,8 @@ Front is `-Y`, up is `+Z`, the floor is `z = 0`.
 
 1. Display into the front pocket from the outside, 4× M2×6 into the 1.6 mm
    pilots; the heads end flush, the faceplate hides them.
-2. LED strip into its pocket, front flush with the rebate's floor.
+2. LED strip into its pocket, front flush with the rebate's floor; slide it
+   until the LED row is centred. Diffuser glued into the faceplate's aperture.
 3. Microphone on the tube's end face with a foam ring, port towards the hole.
 4. Speaker glued into the side pad.
 5. Faceplate: top tongue into the slot, then 2× M3×6 from inside through the

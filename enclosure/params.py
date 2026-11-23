@@ -65,8 +65,12 @@ DISPLAY_PILOT = 1.6
 PILL_W = 54.0  #: LED strip 54 x 10, eight WS2812B
 PILL_H = 10.0
 PILL_Z = 14.0
-PILL_WINDOW_W = 54.4
-PILL_WINDOW_H = 10.4
+# The window used to be 52 x 8, smaller than the 54 x 10 strip, so it clipped
+# the light bar and made it impossible to see whether the strip was seated.
+# Now it is 0.5 mm clear of the strip on every side; the visible bar is set by
+# the faceplate's aperture, which is smaller again.
+PILL_WINDOW_W = 55.0
+PILL_WINDOW_H = 11.0
 STRIP_POCKET_W = 56.4
 STRIP_POCKET_H = 12.4
 STRIP_POCKET_D = 1.7

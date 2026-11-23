@@ -52,8 +52,11 @@ def build() -> object:
     plate -= _prism_y(Pos(0, p.DISPLAY_Z) * Circle(p.DISPLAY_POCKET_W / 2),
                       p.Y_FRONT + 1.0, p.Y_REBATE_BACK + 1.0)
 
+    # 0.3 mm per side around the diffuser, and smaller than the body's window
+    # so the window never becomes the limiting aperture.
     plate -= _prism_y(Pos(0, p.PILL_Z) * RectangleRounded(
-        p.PILL_W, p.PILL_H, 1.0), p.Y_FRONT - 1.0, p.Y_REBATE_BACK + 1.0)
+        p.PILL_W + 2 * 0.3, p.PILL_H + 2 * 0.3, 1.0),
+        p.Y_FRONT - 1.0, p.Y_REBATE_BACK + 1.0)
 
     plate -= _prism_y(Pos(0, p.MIC_Z) * Circle(p.MIC_HOLE / 2),
                       p.Y_FRONT - 1.0, p.Y_REBATE_BACK + 1.0)

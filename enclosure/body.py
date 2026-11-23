@@ -164,8 +164,8 @@ def _led(body: object) -> object:
     floor = p.Y_REBATE_BACK + p.STRIP_POCKET_D
     body -= _prism_y(Pos(0, p.PILL_Z) * RectangleRounded(
         p.STRIP_POCKET_W, p.STRIP_POCKET_H, 2.0), p.Y_REBATE_BACK, floor)
-    body -= _prism_y(Pos(0, p.PILL_Z) * RectangleRounded(52.0, 8.0, 1.0),
-                     floor, p.Y_BLOCK_BACK)
+    body -= _prism_y(Pos(0, p.PILL_Z) * RectangleRounded(
+        p.PILL_WINDOW_W, p.PILL_WINDOW_H, 1.0), floor, p.Y_BLOCK_BACK)
     return body
 
 
