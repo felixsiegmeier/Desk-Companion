@@ -108,22 +108,22 @@ def button(spec: p.BodySpec) -> object:
     """Returns the printed cap at its installed height, not its print height.
 
     The part's own model stands at the origin for printing, so checking it
-    against the body says nothing. This is where it really sits.
+    against the body says nothing. This translates that model to where it
+    really sits - the bottom on the switch's stem, not on the seat's floor.
 
     Args:
         spec (p.BodySpec): Silhouette in use.
 
     Returns:
-        Part: Ø20 x 9 cap with its actuator pocket, on the switch's plate.
+        Part: The cap, with both recesses, in place.
     """
-    floor = spec.height - p.BUTTON_SEAT_DEPTH + p.BUTTON_PLATE_T
+    from button import build as cap
+
+    bottom = (spec.height - p.BUTTON_SEAT_DEPTH
+              + p.BUTTON_STEM_H - p.BUTTON_ACTUATOR_DEPTH)
     y = (spec.y_front(spec.height - 1.0)
          + spec.depth(spec.height - 1.0) / 2)
-    cap = Pos(0, y, floor + p.BUTTON_CAP_H / 2) * Cylinder(
-        p.BUTTON_CAP_D / 2, p.BUTTON_CAP_H)
-    cap -= Pos(0, y, floor + p.BUTTON_ACTUATOR_DEPTH / 2 - 0.05) * Cylinder(
-        p.BUTTON_ACTUATOR / 2, p.BUTTON_ACTUATOR_DEPTH)
-    return cap
+    return Pos(0, y, bottom) * cap()
 
 
 MOCKS = {"display": display, "strip": strip}

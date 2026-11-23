@@ -193,11 +193,16 @@ def main() -> int:
         ring = params.BUTTON_WASHER_T
         spare = params.BUTTON_THREAD_L - panel - nut - ring
         bare = params.BUTTON_THREAD_L - panel - nut
+        room = params.BUTTON_STEM_H - params.BUTTON_ACTUATOR_DEPTH
         print(f"  body_{suffix}: panel {panel:.2f}, thread "
               f"{params.BUTTON_THREAD_L:.2f}, nut {nut:.2f}, ring {ring:.2f} -> "
-              f"{spare:+.2f} with ring, {bare:+.2f} without")
+              f"{spare:+.2f} with ring, {bare:+.2f} without; "
+              f"cap room {room:.2f} vs stroke {params.BUTTON_STROKE:.2f}")
         if spare < 0:
-            failures.append(f"body_{suffix}: button thread {spare:.1f} mm short")
+            failures.append(f"body_{suffix}: button thread {spare:.2f} mm short")
+        if room < params.BUTTON_STROKE + 0.1:
+            failures.append(f"body_{suffix}: cap room {room:.2f} mm for a "
+                            f"{params.BUTTON_STROKE:.2f} stroke")
 
     print("\npart checks: bought parts as placeholders, every pair")
     for suffix, spec in (("a", params.BODY_A), ("b", params.BODY_B)):

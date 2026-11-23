@@ -85,10 +85,13 @@ Front is `-Y`, up is `+Z`, the floor is `z = 0`.
   cut against the shell shrunk by one wall, so it follows the dome instead of
   poking through it. It only fits because the display sits 2 mm lower: above the
   module the cavity is 14.15 mm high and the board is 14.2.
-- Button seat Ø21 × 2.0 on top, Ø7.2 thread hole (thread 6.72, bezel 9.6, thread
-  length 5.5, nut 2.25, spring ring 1.5). The seat's depth is the switch's thread
-  budget: 1.5 mm of material leaves 0.25 mm with ring and nut, 1.75 without the
-  ring - so the ring is optional, the fit is not.
+- Button seat Ø21 × 2.3 on top, Ø7.2 thread hole (thread 6.72, bezel 9.6, thread
+  length 5.5, nut 2.25, spring ring 1.5, stroke 1.7). The seat's depth is the
+  switch's thread budget: 1.2 mm of material leaves 0.55 mm with ring and nut,
+  and it puts the cap's bottom level with the seat's rim.
+- Button cap: a 2.3 mm pocket for the 6.4 stem plus a Ø10 × 1.5 counterbore for
+  the 9.6 bezel under it. The pocket leaves 1.9 mm of travel for the 1.7 stroke;
+  the counterbore keeps the cap off the bezel, which would block it after 0.7.
 - Speaker: pad 34 × 44 on the right flank, 8 mm forward of the flank's
   centre, Ø1.2 grille. The pocket is cut against the shell shrunk by 1.5 mm,
   not as a straight prism, so it follows the curve and cannot break through.
@@ -169,8 +172,10 @@ Each one has a reason; none is cosmetic.
    only 12–14 mm of dome remain. A rounder top needs a narrower faceplate.
 5. **Base as a flush plate.** A 2 mm rebate in a 2 mm wall leaves a knife edge,
    so the plate fills the floor opening and the seam is a hairline.
-6. **Button pocket 4.2 mm, not 7.2.** At 7.2 the cap bottomed out on the switch
-   and could not be pressed at all (bench test, 2026-11-23).
+6. **Button pocket 2.3 mm, not 7.2 and not 4.2.** 7.2 bottomed out on the switch,
+   and 4.2 left exactly zero travel (bench test, 2026-11-23). 2.3 = head 4.2 -
+   stroke 1.7 - 0.2. **Counterbore 1.5 mm** for the 9.6 bezel: without it the cap
+   lands on the bezel after 0.7 mm instead of on the stem.
 7. **Button hole 7.2 mm, not 10.3.** The switch's thread is 6.72 mm across and
    its chrome plate 9.6 mm; a 10.3 mm hole let the whole switch drop through.
 8. **The visible bar is 4.6 mm, not the strip's 10.5.** The LEDs are 5 mm wide
