@@ -92,14 +92,19 @@ TONGUE_Z = PLATE_Z + PLATE_H / 2 - TONGUE_H / 2  #: centre, flush with the top e
 
 # --- button ---------------------------------------------------------------
 
-BUTTON_HOLE = 10.3
-BUTTON_NUT = 11.8
-BUTTON_SEAT_D = 22.0
+# Measured on the switch, 2026-11-23: 6.72 mm across the thread, 9.6 mm across
+# the chrome plate behind the cap. The hole must clear the thread and still be
+# smaller than that plate, otherwise the whole switch drops through - which is
+# exactly what the 10.3 mm hole did.
+BUTTON_HOLE = 7.2
+BUTTON_SEAT_D = 21.0  #: 0.5 mm per side around the 20 mm cap
 BUTTON_SEAT_DEPTH = 1.2
 BUTTON_CAP_D = 20.0
 BUTTON_CAP_H = 9.0
-BUTTON_ACTUATOR = 6.4  #: pocket for the 6 x 7 actuator
-BUTTON_ACTUATOR_DEPTH = 7.2
+BUTTON_ACTUATOR = 6.4  #: measured; the cap's pocket fits the actuator
+# 7.2 left no travel: the cap bottomed out on the switch and could not be
+# pressed. Measured travel needed 3 mm, so 4.2.
+BUTTON_ACTUATOR_DEPTH = 4.2
 
 # --- base -----------------------------------------------------------------
 

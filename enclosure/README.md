@@ -65,7 +65,8 @@ Front is `-Y`, up is `+Z`, the floor is `z = 0`.
   square, centre at `z = 43`.
 - LED pill 54 × 10 at `z = 14`, strip pocket 56.4 × 12.4 × 1.7.
 - Microphone Ø2.2 at `z = 22`, on a Ø16 tube 12 mm behind the wall.
-- Button seat Ø22 × 1.2 on top, Ø10.3 thread hole.
+- Button seat Ø21 × 1.2 on top, Ø7.2 thread hole (thread measured 6.72,
+  chrome plate 9.6).
 - Speaker: pad 34 × 44 on the right flank, 8 mm forward of the flank's
   centre, Ø1.2 grille. The pocket is cut against the shell shrunk by 1.5 mm,
   not as a straight prism, so it follows the curve and cannot break through.
@@ -85,7 +86,8 @@ Front is `-Y`, up is `+Z`, the floor is `z = 0`.
 4. Speaker glued into the side pad.
 5. Faceplate: top tongue into the slot, then 2× M3×6 from inside through the
    1 mm web into the bosses.
-6. Button: 11.8 mm nut on the inside, cap pressed onto the 6 mm actuator.
+6. Button: nut on the inside of the thread, cap pressed onto the 6 mm
+   actuator; its pocket is 4.2 mm deep so the switch can travel.
 7. Base: 4× Ruthex RX-M3x5.7 pressed into the bosses from below, plate in,
    4× M3×8 from underneath.
 8. Electronics last; the cavity is 90 × 66 at the floor and 50 mm deep at the
@@ -139,14 +141,16 @@ Each one has a reason; none is cosmetic.
    only 12–14 mm of dome remain. A rounder top needs a narrower faceplate.
 5. **Base as a flush plate.** A 2 mm rebate in a 2 mm wall leaves a knife edge,
    so the plate fills the floor opening and the seam is a hairline.
-6. **Button 9 mm tall.** The panel button's actuator protrudes 7 mm; the cap
-   must cover it.
-7. **Strip air gap 0.6 mm** (nominal 0.5) follows from the strip's thickness.
+6. **Button pocket 4.2 mm, not 7.2.** At 7.2 the cap bottomed out on the switch
+   and could not be pressed at all (bench test, 2026-11-23).
+7. **Button hole 7.2 mm, not 10.3.** The switch's thread is 6.72 mm across and
+   its chrome plate 9.6 mm; a 10.3 mm hole let the whole switch drop through.
+8. **Strip air gap 0.6 mm** (nominal 0.5) follows from the strip's thickness.
    **Speaker wall 1.18–2.38 mm**: the pocket keeps 1.5 mm perpendicular to the
    shell, and the samples run along the pad's normal, so where the flank curves
    away they read thicker. The speaker's flat face only touches the curved wall
    near its centre; a foam gasket carries the seal.
-8. **One trapezoidal coat instead of a smooth pebble curve.** The taper is a
+9. **One trapezoidal coat instead of a smooth pebble curve.** The taper is a
    power curve per axis; a real superellipse would need a different loft.
 
 ## Open

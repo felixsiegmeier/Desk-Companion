@@ -1,8 +1,10 @@
 """Button cap: the coral dome over the 10 mm panel button.
 
-The cap sits in the 22 mm seat at the top and covers the actuator, which
-protrudes 7 mm. It is held by friction on the 6 mm actuator; a drop of glue or a
-small grub screw from the side is enough if it ever works loose.
+The cap sits in the 21 mm seat at the top and covers the actuator. The pocket is
+4.2 mm deep, not deeper: the cap has to travel before it bottoms out on the
+switch, otherwise it cannot be pressed at all. It is held by friction on the
+6 mm actuator; a drop of glue or a small grub screw from the side is enough if it
+ever works loose.
 
 The dome is a filleted cylinder rather than an ellipsoid: the same silhouette at
 this size, and a tessellation without a pole, which keeps the STL closed.
