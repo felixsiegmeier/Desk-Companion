@@ -86,8 +86,9 @@ Front is `-Y`, up is `+Z`, the floor is `z = 0`.
   poking through it. It only fits because the display sits 2 mm lower: above the
   module the cavity is 14.15 mm high and the board is 14.2.
 - Button seat Ø21 × 2.0 on top, Ø7.2 thread hole (thread 6.72, bezel 9.6, thread
-  length 5.5, nut 1.5, spring ring 1.5). The seat's depth is the switch's thread
-  budget: 1.5 mm of material leaves 1.0 mm spare with ring and nut.
+  length 5.5, nut 2.25, spring ring 1.5). The seat's depth is the switch's thread
+  budget: 1.5 mm of material leaves 0.25 mm with ring and nut, 1.75 without the
+  ring - so the ring is optional, the fit is not.
 - Speaker: pad 34 × 44 on the right flank, 8 mm forward of the flank's
   centre, Ø1.2 grille. The pocket is cut against the shell shrunk by 1.5 mm,
   not as a straight prism, so it follows the curve and cannot break through.

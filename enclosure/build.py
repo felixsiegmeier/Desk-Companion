@@ -189,11 +189,13 @@ def main() -> int:
     print("\nbutton stack")
     for suffix, spec in (("a", params.BODY_A), ("b", params.BODY_B)):
         panel = spec.height - params.BUTTON_SEAT_DEPTH - spec.cavity_ceiling()
-        need = params.BUTTON_WASHER_T + params.BUTTON_NUT_T
-        spare = params.BUTTON_THREAD_L - panel - need
-        print(f"  body_{suffix}: {panel:.1f} mm material, thread "
-              f"{params.BUTTON_THREAD_L:.1f}, washer+nuts {need:.1f}, "
-              f"{spare:+.1f} mm spare")
+        nut = params.BUTTON_NUT_T
+        ring = params.BUTTON_WASHER_T
+        spare = params.BUTTON_THREAD_L - panel - nut - ring
+        bare = params.BUTTON_THREAD_L - panel - nut
+        print(f"  body_{suffix}: panel {panel:.2f}, thread "
+              f"{params.BUTTON_THREAD_L:.2f}, nut {nut:.2f}, ring {ring:.2f} -> "
+              f"{spare:+.2f} with ring, {bare:+.2f} without")
         if spare < 0:
             failures.append(f"body_{suffix}: button thread {spare:.1f} mm short")
 
