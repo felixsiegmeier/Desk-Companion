@@ -21,6 +21,9 @@ bool connected();
 /** Tells whether the device was switched off from the phone. */
 bool paused();
 
+/** Returns the volume step, 0 silent to 10 full. */
+int volumeStep();
+
 /**
  * Hands over a pending message id from ``desk/<id>/say``.
  *

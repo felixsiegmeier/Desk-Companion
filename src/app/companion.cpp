@@ -194,6 +194,9 @@ void tick() {
   // maintenance only in idle meant the first press after power on had no WLAN.
   net::maintain(now);
   bus::maintain(now);
+  // Ten steps from the phone or by voice; the default stays at 8 until the
+  // service says otherwise.
+  audio_out::setVolume(bus::volumeStep() / 10.0f);
 
   // The pause switch is authoritative: it overrides whatever the device wanted
   // to do next, and it works from the phone without anyone at the desk.

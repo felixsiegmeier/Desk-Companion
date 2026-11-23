@@ -29,6 +29,7 @@ import mqtt
 import notices
 import paused as pause_state
 import prompting
+import volume as volume_state
 import reminders
 import speech
 import timers
@@ -81,6 +82,7 @@ app = FastAPI(title="Desk Companion", version="0.2.0")
 async def start_background() -> None:
     """Starts the timer check and the home sensor listener."""
     pause_state.load()
+    volume_state.load()
     timers.start(timer_fired, on_done=clear_timer_ring)
     reminders.start(announce_text, publish_soon)
     home.start()
@@ -95,6 +97,7 @@ async def start_background() -> None:
         asyncio.create_task(mqtt.notice(device, notices.count(device)))
         asyncio.create_task(mqtt.reminders_soon(device, reminders.soon_count(device)))
         asyncio.create_task(mqtt.paused(device, pause_state.is_paused(device)))
+        asyncio.create_task(mqtt.volume(device, volume_state.step(device)))
 
 
 async def _notice_if_unheard(device: str, text: str, ident: str,
@@ -911,6 +914,100 @@ def get_pause(device: str = Query(default="")) -> dict:
     """
     dev = resolve_device(device)
     return {"device": dev, "paused": pause_state.is_paused(dev)}
+
+
+@app.post("/volume")
+async def set_volume_endpoint(device: str = Query(default=""),
+                              step: int = Query(default=8)) -> dict:
+    """Sets the loudness of a device.
+
+    Args:
+        device (str): Device id.
+        step (int): 0 silent to 10 full.
+
+    Returns:
+        dict: ``{"ok": true, "step": ...}``.
+    """
+    dev = resolve_device(device)
+    value = volume_state.set_step(dev, step)
+    await mqtt.volume(dev, value)
+    print(f"volume[{dev}]: {value}", flush=True)
+    return {"ok": True, "device": dev, "step": value}
+
+
+@app.get("/volume")
+def get_volume(device: str = Query(default="")) -> dict:
+    """Returns the loudness of a device.
+
+    Args:
+        device (str): Device id.
+
+    Returns:
+        dict: ``{"step": ..., "max": 10}``.
+    """
+    dev = resolve_device(device)
+    return {"device": dev, "step": volume_state.step(dev),
+            "max": volume_state.MAX_STEP}
+
+
+@app.post("/nightlight")
+async def nightlight(device: str = Query(default=""),
+                     minutes: int = Query(default=15)) -> dict:
+    """Turns the strip into a dim warm light for a while.
+
+    Args:
+        device (str): Device id.
+        minutes (int): Duration, clamped to 1..120.
+
+    Returns:
+        dict: ``{"ok": true, "minutes": ...}``.
+    """
+    dev = resolve_device(device)
+    span = max(1, min(120, minutes))
+    await mqtt.set_light(dev, ["warmweiss"], 0.15, span * 60)
+    print(f"nightlight[{dev}]: {span} min", flush=True)
+    return {"ok": True, "device": dev, "minutes": span}
+
+
+@app.get("/turns")
+def turns(device: str = Query(default=""), n: int = Query(default=20)) -> dict:
+    """Returns the last finished conversations of a device.
+
+    Reads the turn log, which holds what was said and what the robot answered.
+    Probes live in their own files and never appear here. Nothing is evaluated;
+    this is the view a parent asks for.
+
+    Args:
+        device (str): Device id.
+        n (int): How many turns, clamped to 1..100.
+
+    Returns:
+        dict: ``{"device": ..., "turns": [{"ts", "said", "reply"}, ...]}``.
+    """
+    dev = resolve_device(device)
+    limit = max(1, min(100, n))
+    rows: list[dict] = []
+    for path in sorted(Path("logs").glob("turns-*.jsonl"), reverse=True):
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        for line in reversed(lines):
+            if len(rows) >= limit:
+                break
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if record.get("device") != dev:
+                continue
+            rows.append({"ts": record.get("ts", ""),
+                         "said": record.get("transcript", ""),
+                         "reply": record.get("reply", "")})
+        if len(rows) >= limit:
+            break
+    rows.reverse()
+    return {"device": dev, "turns": rows}
 
 
 @app.post("/forget")

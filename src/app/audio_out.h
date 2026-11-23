@@ -24,6 +24,9 @@ bool busy();
 /** Returns the level of the last chunk, 0..1, for the speaking mouth. */
 float level();
 
+/** Sets the playback gain, 0 silent, 1 full. Applies to everything. */
+void setVolume(float gain);
+
 /** Plays a short sine blip; blocking, used for feedback tones. */
 void tone(float hz, uint16_t ms, float amplitude = 0.18f);
 

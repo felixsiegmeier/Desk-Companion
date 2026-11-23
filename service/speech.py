@@ -33,6 +33,7 @@ import home
 import knowledge
 import llm
 import mqtt
+import volume
 import reminders
 import timers
 import weather
@@ -87,6 +88,46 @@ TOOLS = [{
                 },
             },
             "required": ["colors"],
+        },
+    },
+}, {
+    "type": "function",
+    "function": {
+        "name": "night_light",
+        "description": (
+            "Macht aus der LED-Leiste ein dimmes warmes Nachtlicht. Nur wenn "
+            "das Kind ein Nachtlicht oder eine Nachtlampe will, nicht bei "
+            "normalen Farbwuenschen."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "minutes": {
+                    "type": "integer",
+                    "description": "Wie lange das Licht bleibt, 1 bis 120",
+                },
+            },
+            "required": [],
+        },
+    },
+}, {
+    "type": "function",
+    "function": {
+        "name": "set_volume",
+        "description": (
+            "Macht den Roboter lauter oder leiser. Nur wenn das Kind die "
+            "Lautstaerke erwaehnt, nicht bei normalen Antworten."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "direction": {
+                    "type": "string",
+                    "enum": ["lauter", "leiser"],
+                    "description": "Richtung der Aenderung",
+                },
+            },
+            "required": ["direction"],
         },
     },
 }, {
@@ -626,6 +667,18 @@ async def execute(call: dict, device: str) -> str:
             when = f"{timer['seconds'] / 60:.0f} Minuten"
         await mqtt.timer(device, timer["seconds"], timer["seconds"])
         return f"Timer gestellt: in {when} '{timer['text']}'."
+
+    if name == "night_light":
+        minutes = int(arguments.get("minutes", 15))
+        span = max(1, min(120, minutes))
+        await mqtt.set_light(device, ["warmweiss"], 0.15, span * 60)
+        return f"Nachtlicht an, {span} Minuten."
+
+    if name == "set_volume":
+        louder = str(arguments.get("direction", "leiser")) == "lauter"
+        level = volume.shift(device, 1 if louder else -1)
+        await mqtt.volume(device, level)
+        return f"Lautstaerke {level} von {volume.MAX_STEP}."
 
     if name == "set_light":
         colours = arguments.get("colors") or arguments.get("color") or ["weiss"]

@@ -133,6 +133,16 @@ async def paused(device: str, on: bool) -> None:
     await publish_async(f"desk/{device}/pause", "1" if on else "0")
 
 
+async def volume(device: str, step: int) -> None:
+    """Tells a device how loud it should be.
+
+    Args:
+        device (str): Device id.
+        step (int): 0 to 10.
+    """
+    await publish_async(f"desk/{device}/volume", str(step))
+
+
 async def set_light(device: str, colours: list[str] | str, level: float = 0.8,
                     seconds: int = 60) -> str:
     """Sets the LED strip of a device.

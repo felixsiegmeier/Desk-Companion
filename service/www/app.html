@@ -75,6 +75,27 @@
     Aus schaltet die Eingaben ab: Tastendruck und Sprache bekommen nur noch
     einen kurzen Satz statt einer Antwort.
   </div>
+  <label style="margin-top:14px">Lautstärke
+    <span class="muted" id="volumelabel">8 von 10</span>
+  </label>
+  <div class="row">
+    <button id="volminus">−</button>
+    <input type="range" id="volume" min="0" max="10" step="1" value="8"
+           style="flex:1">
+    <button id="volplus">+</button>
+  </div>
+</div>
+
+<h2>Verlauf</h2>
+<div class="card">
+  <div class="muted">
+    Was gesagt und geantwortet wurde, zum Nachlesen. Nichts wird ausgewertet,
+    diese Liste entsteht nur, wenn sie jemand öffnet.
+  </div>
+  <div class="row" style="margin-top:10px">
+    <button id="loadturns">Letzte 20 laden</button>
+  </div>
+  <div id="turns" style="margin-top:10px"></div>
 </div>
 
 <h2>Sagen</h2>
@@ -107,6 +128,7 @@
     <input type="color" id="picker" value="#ffb45e">
   </label>
   <div class="row" style="margin-top:8px">
+    <button id="nightlight">Nachtlicht 15 min</button>
     <button id="apply">Farbe anwenden</button>
   </div>
   <div class="muted" style="margin-top:8px">Farbe antippen, dann leuchtet die Leiste.</div>
@@ -121,6 +143,63 @@ const colours = {
   violett: '#aa50ff', rosa: '#ff6eb4'
 };
 let device = 'nora';
+let volumeStep = 8;
+
+function renderTurns(rows) {
+  const box = document.getElementById('turns');
+  if (!rows || rows.length === 0) {
+    box.innerHTML = '<div class="muted">Noch kein Gespräch gespeichert.</div>';
+    return;
+  }
+  box.innerHTML = rows.map(function (row) {
+    const time = (row.ts || '').slice(11, 16);
+    return '<div style="margin-bottom:12px">' +
+      '<div class="muted">' + time + '</div>' +
+      '<div><b>Kind:</b> ' + escapeHtml(row.said) + '</div>' +
+      '<div><b>Roboter:</b> ' + escapeHtml(row.reply) + '</div>' +
+      '</div>';
+  }).join('');
+}
+
+function escapeHtml(text) {
+  return String(text == null ? '' : text)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+async function loadTurns() {
+  try {
+    const res = await fetch(`/turns?device=${device}&n=20`);
+    const data = await res.json();
+    renderTurns(data.turns);
+  } catch (err) {
+    toast('Verlauf nicht erreichbar');
+  }
+}
+
+function setVolume(value) {
+  volumeStep = value;
+  document.getElementById('volume').value = String(value);
+  document.getElementById('volumelabel').textContent = value + ' von 10';
+}
+
+async function pushVolume(value) {
+  const step = Math.max(0, Math.min(10, value));
+  setVolume(step);
+  const res = await fetch(`/volume?device=${device}&step=${step}`,
+                          { method: 'POST' });
+  const data = await res.json();
+  setVolume(data.step);
+}
+
+async function refreshVolume() {
+  try {
+    const res = await fetch(`/volume?device=${device}`);
+    const data = await res.json();
+    setVolume(data.step);
+  } catch (err) {
+    /* offline: keep the shown value */
+  }
+}
 let paused = false;
 
 async function refreshPause() {
@@ -160,6 +239,8 @@ document.getElementById('devices').addEventListener('click', (e) => {
   device = btn.dataset.dev;
   for (const b of document.querySelectorAll('#devices button')) b.classList.toggle('on', b === btn);
   refreshPause();
+  refreshVolume();
+  document.getElementById('turns').innerHTML = '';
 });
 
 async function say(text) {
@@ -191,6 +272,23 @@ for (const [name, hex] of Object.entries(colours)) {
 }
 
 refreshPause();
+refreshVolume();
+
+document.getElementById('volume').oninput = (event) => {
+  setVolume(Number(event.target.value));
+};
+document.getElementById('volume').onchange = (event) => {
+  pushVolume(Number(event.target.value));
+};
+document.getElementById('volminus').onclick = () => pushVolume(volumeStep - 1);
+document.getElementById('volplus').onclick = () => pushVolume(volumeStep + 1);
+document.getElementById('loadturns').onclick = loadTurns;
+document.getElementById('nightlight').onclick = async () => {
+  const res = await fetch(`/nightlight?device=${device}&minutes=15`,
+                          { method: 'POST' });
+  const data = await res.json();
+  toast('Nachtlicht ' + data.minutes + ' Minuten');
+};
 
 document.getElementById('apply').onclick = async () => {
   const hex = document.getElementById('picker').value;

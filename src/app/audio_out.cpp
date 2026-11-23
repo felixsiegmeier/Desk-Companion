@@ -17,6 +17,19 @@ size_t gPos = 0;
 bool gRunning = false;
 bool gEnabled = false;
 float gLevel = 0.0f;
+float gVolume = 0.8f;
+
+/** Scales one sample by the volume, saturating instead of wrapping. */
+int16_t quiet(int16_t sample) {
+  const float scaled = static_cast<float>(sample) * gVolume;
+  if (scaled > 32767.0f) {
+    return 32767;
+  }
+  if (scaled < -32768.0f) {
+    return -32768;
+  }
+  return static_cast<int16_t>(scaled);
+}
 uint32_t gCurrentRate = 0;
 
 /** Builds the GPIO part of the I2S configuration. */
@@ -139,8 +152,11 @@ bool poll() {
   }
   double sum = 0.0;
   for (size_t i = 0; i < frames; ++i) {
-    out[i * 2] = gData[gPos + i];
-    out[i * 2 + 1] = gData[gPos + i];
+    const int16_t sample = quiet(gData[gPos + i]);
+    out[i * 2] = sample;
+    out[i * 2 + 1] = sample;
+    // The level follows the source, not the knob: the mouth should not shrink
+    // just because someone turned the device down.
     sum += static_cast<double>(gData[gPos + i]) * gData[gPos + i];
   }
   gLevel = static_cast<float>(sqrt(sum / frames)) / 9000.0f;
@@ -165,6 +181,10 @@ bool busy() { return gRunning; }
 
 float level() { return gLevel; }
 
+void setVolume(float gain) {
+  gVolume = gain < 0.0f ? 0.0f : (gain > 1.0f ? 1.0f : gain);
+}
+
 bool streamBegin(uint32_t rate) {
   if (!applyRate(rate)) {
     return false;
@@ -183,10 +203,10 @@ void streamWrite(const int16_t* mono, size_t frames) {
     }
     double sum = 0.0;
     for (size_t i = 0; i < block; ++i) {
-      const int16_t sample = mono[done + i];
+      const int16_t sample = quiet(mono[done + i]);
       stereo[i * 2] = sample;
       stereo[i * 2 + 1] = sample;
-      sum += static_cast<double>(sample) * sample;
+      sum += static_cast<double>(mono[done + i]) * mono[done + i];
     }
     gLevel = static_cast<float>(sqrt(sum / block)) / 9000.0f;
     if (gLevel > 1.0f) {
@@ -221,7 +241,7 @@ void tone(float hz, uint16_t ms, float amplitude) {
       if (phase >= kTwoPi) {
         phase -= kTwoPi;
       }
-      const int16_t sample = static_cast<int16_t>(sinf(phase) * gain);
+      const int16_t sample = quiet(static_cast<int16_t>(sinf(phase) * gain));
       stereo[i * 2] = sample;
       stereo[i * 2 + 1] = sample;
     }
