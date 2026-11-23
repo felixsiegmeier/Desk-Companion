@@ -50,7 +50,7 @@ The viewer has no file dialog: it displays whatever a Python process sends with
 | `base_a.stl` | 89.5 × 66.8 × 3.2 | 11.7 cm³ | fits `body_a` only |
 | `base_b.stl` | 92.0 × 69.1 × 3.2 | 12.4 cm³ | fits `body_b` only |
 | `button.stl` | Ø20 × 9.0 | 2.1 cm³ | fits both |
-| `diffuser.stl` | 54.0 × 10.0 × 1.0 | 0.5 cm³ | fits both |
+| `diffuser.stl` | 54.0 × 4.6 × 1.0 | 0.3 cm³ | fits both |
 | `fit_coupon.stl` | 150 × 100 × 26 | 82.0 cm³ | print this first |
 
 The two bodies differ only in silhouette; faceplate, button and diffuser are
@@ -63,9 +63,11 @@ Front is `-Y`, up is `+Z`, the floor is `z = 0`.
 - Faceplate 64 × 64 in a 2.1 mm rebate, its face 0.1 mm behind the body's front.
 - Display: Ø33.4 window, 39.2 × 37.2 × 2.8 pocket, four M2 pilots on a 29.5
   square, centre at `z = 43`.
-- LED pill 54 × 10 at `z = 14`, strip pocket 56.4 × 12.4 × 1.7, window
-  55 × 11 so it never clips the strip. The faceplate's aperture is 54.6 × 10.6;
-  the diffuser (54 × 10) is glued into it.
+- LED: the strip is 57 × 10.5 and its eight LEDs occupy 54.5 × 5 flush with
+  one long edge; the other half carries the resistors. Pocket 57.7 × 11.2 × 1.7
+  at `z = 9.25`, the LED row (and the 54 × 4.6 bar) at `z = 12`. Faceplate
+  aperture 54.6 × 5.2, diffuser 54 × 4.6 glued into it. A 54 × 8 slot behind the
+  board lets the wires out; the board lands on its rim.
 - Microphone Ø2.2 at `z = 22`, on a Ø16 tube 12 mm behind the wall.
 - Button seat Ø21 × 1.2 on top, Ø7.2 thread hole (thread measured 6.72,
   chrome plate 9.6).
@@ -83,8 +85,8 @@ Front is `-Y`, up is `+Z`, the floor is `z = 0`.
 
 1. Display into the front pocket from the outside, 4× M2×6 into the 1.6 mm
    pilots; the heads end flush, the faceplate hides them.
-2. LED strip into its pocket, front flush with the rebate's floor; slide it
-   until the LED row is centred. Diffuser glued into the faceplate's aperture.
+2. LED strip into its pocket with the LED row towards the display, wires
+   through the rear slot. Diffuser glued into the faceplate's aperture.
 3. Microphone on the tube's end face with a foam ring, port towards the hole.
 4. Speaker glued into the side pad.
 5. Faceplate: top tongue into the slot, then 2× M3×6 from inside through the
@@ -148,7 +150,10 @@ Each one has a reason; none is cosmetic.
    and could not be pressed at all (bench test, 2026-11-23).
 7. **Button hole 7.2 mm, not 10.3.** The switch's thread is 6.72 mm across and
    its chrome plate 9.6 mm; a 10.3 mm hole let the whole switch drop through.
-8. **Strip air gap 0.6 mm** (nominal 0.5) follows from the strip's thickness.
+8. **The visible bar is 4.6 mm, not the strip's 10.5.** The LEDs are 5 mm wide
+   and sit at one edge of the board; a 10 mm aperture would show the resistors
+   on the other half. The window follows the LED row, not the board.
+   **Strip air gap 0.5 mm** follows from the strip's thickness.
    **Speaker wall 1.18–2.38 mm**: the pocket keeps 1.5 mm perpendicular to the
    shell, and the samples run along the pad's normal, so where the flank curves
    away they read thicker. The speaker's flat face only touches the curved wall

@@ -63,10 +63,10 @@ def build() -> object:
 
     # LED window and strip pocket.
     lx, ly = -42.0, -24.0
-    plate -= _prism(Pos(lx, ly) * RectangleRounded(
+    plate -= _prism(Pos(lx, ly + p.STRIP_Z) * RectangleRounded(
         p.STRIP_POCKET_W, p.STRIP_POCKET_H, 2.0), top, top - p.STRIP_POCKET_D)
-    plate -= _prism(Pos(lx, ly) * RectangleRounded(
-        p.PILL_WINDOW_W, p.PILL_WINDOW_H, 1.0),
+    plate -= _prism(Pos(lx, ly + p.PILL_Z) * RectangleRounded(
+        p.PILL_W + 0.6, p.PILL_H + 0.6, 1.0),
         top - p.STRIP_POCKET_D, -1.0)
 
     # Microphone hole.

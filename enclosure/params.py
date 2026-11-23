@@ -62,17 +62,26 @@ DISPLAY_MODULE_D = 2.8
 DISPLAY_SCREW_SQUARE = 29.5
 DISPLAY_PILOT = 1.6
 
-PILL_W = 54.0  #: LED strip 54 x 10, eight WS2812B
-PILL_H = 10.0
-PILL_Z = 14.0
-# The window used to be 52 x 8, smaller than the 54 x 10 strip, so it clipped
-# the light bar and made it impossible to see whether the strip was seated.
-# Now it is 0.5 mm clear of the strip on every side; the visible bar is set by
-# the faceplate's aperture, which is smaller again.
-PILL_WINDOW_W = 55.0
-PILL_WINDOW_H = 11.0
-STRIP_POCKET_W = 56.4
-STRIP_POCKET_H = 12.4
+# Measured on the strip, 2026-11-23: the board is 57 x 10.5, the eight LEDs
+# occupy 54.5 x 5 and sit flush with one long edge, the other half carries the
+# resistors. So the visible bar is 5 mm high, not the board's 10.5, and it has
+# to follow the LED row, not the board's centreline.
+PILL_W = 54.0  #: diffuser and visible bar, a hair inside the 54.5 LED row
+PILL_H = 4.6
+PILL_Z = 12.0  #: centre of the LED row and of the bar
+LED_ROW_H = 5.0
+STRIP_W = 57.0
+STRIP_H = 10.5
+STRIP_FIT = 0.35  #: per side in the pocket
+STRIP_POCKET_W = STRIP_W + 2 * STRIP_FIT
+STRIP_POCKET_H = STRIP_H + 2 * STRIP_FIT
+# The row is flush with the board's upper edge: board centre = bar centre
+# minus half the row, plus half the board.
+STRIP_Z = PILL_Z + LED_ROW_H / 2 - STRIP_H / 2
+# Slot behind the board for the wires. Smaller than the board on purpose: the
+# board lands on the rim and the faceplate presses it down.
+PILL_WINDOW_W = 54.0
+PILL_WINDOW_H = 8.0
 STRIP_POCKET_D = 1.7
 DIFFUSER_T = 1.0
 
