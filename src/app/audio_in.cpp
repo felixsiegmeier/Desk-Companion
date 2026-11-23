@@ -15,9 +15,13 @@ namespace {
 constexpr float kWakeFactor = 3.0f;
 constexpr float kWakeMargin = 120.0f;
 // After an answer the microphone listens into the room; a distant conversation
-// must not start a turn. A child at the desk is far above this.
-constexpr float kStrictWakeFactor = 5.0f;
-constexpr float kStrictWakeMargin = 250.0f;
+// must not start a turn. The margin used to be 250, which put the latch at
+// ~276 rms - a child at the desk often peaks at 200 and was never heard (three
+// missed follow-ups in a row, 2026-11-23). The amplifier is muted before the
+// latch starts, so the room really is quiet; 160 is one step above the button's
+// 120 and still above a conversation across the room.
+constexpr float kStrictWakeFactor = 4.0f;
+constexpr float kStrictWakeMargin = 160.0f;
 constexpr float kStopFactor = 1.8f;
 constexpr float kStopMargin = 45.0f;
 constexpr float kFloorMinimum = 18.0f;
