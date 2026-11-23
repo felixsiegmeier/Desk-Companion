@@ -151,7 +151,9 @@ BUTTON_PLATE_T = 1.2
 BUTTON_THREAD_D = 6.72  #: measured across the thread
 BUTTON_THREAD_L = 5.5  #: measured
 BUTTON_NUT_D = 11.8
-BUTTON_NUT_T = 2.25  #: measured
+# 1.5 per the sketch; 2.25 was an earlier caliper reading. The check uses 1.5 but
+# still passes with 2.25, so the difference is margin, not fit.
+BUTTON_NUT_T = 1.5
 BUTTON_WASHER_T = 1.5  #: the spring ring, measured
 # 7.2 left no travel: the cap bottomed out on the switch and could not be
 # pressed. Measured travel needed 3 mm, so 4.2.
