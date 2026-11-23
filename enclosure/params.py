@@ -139,10 +139,10 @@ TONGUE_Z = PLATE_Z + PLATE_H / 2 - TONGUE_H / 2  #: centre, flush with the top e
 BUTTON_HOLE = 7.2
 BUTTON_SEAT_D = 21.0  #: 0.5 mm per side around the 20 mm cap
 # The seat's depth is the switch's thread budget. Measured: thread 5.5, nut
-# 2.25. With a 0.5 washer the material may be up to 5.5 - 0.5 - 2.25 = 2.75; 2.0
-# leaves 0.75 spare and still gives the nut something solid to clamp. It also
-# puts the cap's bottom at the dome's apex instead of 0.4 mm above it.
-BUTTON_SEAT_DEPTH = 1.5
+# 2.25, spring ring 1.5. With the ring the material may be up to
+# 5.5 - 1.5 - 2.25 = 1.75; 1.5 leaves 0.25 spare. Without the ring it would be
+# 1.75 spare, so the ring can stay.
+BUTTON_SEAT_DEPTH = 2.0
 BUTTON_CAP_D = 20.0
 BUTTON_CAP_H = 9.0
 BUTTON_ACTUATOR = 6.4  #: measured; the cap's pocket fits the actuator
@@ -152,7 +152,7 @@ BUTTON_THREAD_D = 6.72  #: measured across the thread
 BUTTON_THREAD_L = 5.5  #: measured
 BUTTON_NUT_D = 11.8
 BUTTON_NUT_T = 2.25  #: measured
-BUTTON_WASHER_T = 0.5
+BUTTON_WASHER_T = 1.5  #: the spring ring, measured
 # 7.2 left no travel: the cap bottomed out on the switch and could not be
 # pressed. Measured travel needed 3 mm, so 4.2.
 BUTTON_ACTUATOR_DEPTH = 4.2
