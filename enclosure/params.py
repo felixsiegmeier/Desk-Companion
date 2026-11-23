@@ -78,11 +78,14 @@ STRIP_POCKET_H = STRIP_H + 2 * STRIP_FIT
 # The row is flush with the board's upper edge: board centre = bar centre
 # minus half the row, plus half the board.
 STRIP_Z = PILL_Z + LED_ROW_H / 2 - STRIP_H / 2
-# Slot behind the board for the wires. Smaller than the board on purpose: the
-# board lands on the rim and the faceplate presses it down.
-PILL_WINDOW_W = 54.0
+# Slot behind the board for the wires. The solder pads sit on the smooth back,
+# so the cables leave straight back; the slot runs almost the full length and is
+# only 8 high, which leaves the board a 1.25 mm rim above and below to land on.
+PILL_WINDOW_W = 56.0
 PILL_WINDOW_H = 8.0
-STRIP_POCKET_D = 1.7
+# Measured 2.5 mm through, plus 0.1 so the front sits just behind the rebate's
+# floor instead of holding the faceplate off.
+STRIP_POCKET_D = 2.6
 DIFFUSER_T = 1.0
 
 MIC_Z = 22.0

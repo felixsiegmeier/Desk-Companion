@@ -1,6 +1,8 @@
 """Diffuser: the 1 mm white plate in front of the LED strip.
 
-It sits in the faceplate's LED window, 0.5 mm behind the front surface, and the
+It is 54 x 4.6, not the strip's 57 x 10.5: the eight LEDs only occupy a 5 mm
+band along one edge of the board, and the other half carries the resistors.
+It sits in the faceplate's aperture, 0.4 mm behind the front surface, and the
 strip ends 0.5 mm behind it. That gap is what turns eight points into one soft
 bar; without it the individual LEDs stay visible.
 """
@@ -16,7 +18,7 @@ def build() -> object:
     """Builds the diffuser plate.
 
     Returns:
-        Part: 54 x 10 x 1 plate with rounded corners.
+        Part: 54 x 4.6 x 1 plate with rounded corners.
     """
     y_front = p.Y_FRONT + 0.5
     y_back = y_front + p.DIFFUSER_T

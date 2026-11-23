@@ -64,10 +64,10 @@ Front is `-Y`, up is `+Z`, the floor is `z = 0`.
 - Display: Ø33.4 window, 39.2 × 37.2 × 2.8 pocket, four M2 pilots on a 29.5
   square, centre at `z = 43`.
 - LED: the strip is 57 × 10.5 and its eight LEDs occupy 54.5 × 5 flush with
-  one long edge; the other half carries the resistors. Pocket 57.7 × 11.2 × 1.7
+  one long edge; the other half carries the resistors. Pocket 57.7 × 11.2 × 2.6
   at `z = 9.25`, the LED row (and the 54 × 4.6 bar) at `z = 12`. Faceplate
-  aperture 54.6 × 5.2, diffuser 54 × 4.6 glued into it. A 54 × 8 slot behind the
-  board lets the wires out; the board lands on its rim.
+  aperture 54.6 × 5.2, diffuser 54 × 4.6 glued into it. A 56 × 8 slot behind the
+  board takes the cables from the back pads; the board lands on its 1.25 mm rim.
 - Microphone Ø2.2 at `z = 22`, on a Ø16 tube 12 mm behind the wall.
 - Button seat Ø21 × 1.2 on top, Ø7.2 thread hole (thread measured 6.72,
   chrome plate 9.6).
