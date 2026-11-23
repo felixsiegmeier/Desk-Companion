@@ -96,9 +96,12 @@ def switch(spec: p.BodySpec) -> object:
         p.BUTTON_PLATE_D / 2, p.BUTTON_PLATE_T)
     thread = Pos(0, y, floor - p.BUTTON_THREAD_L / 2) * Cylinder(
         p.BUTTON_THREAD_D / 2, p.BUTTON_THREAD_L)
-    nut = Pos(0, y, spec.cavity_ceiling() - p.BUTTON_NUT_T / 2) * Cylinder(
+    washer = Pos(0, y, spec.cavity_ceiling() - p.BUTTON_WASHER_T / 2) * Cylinder(
+        p.BUTTON_NUT_D / 2, p.BUTTON_WASHER_T)
+    nut = Pos(0, y, spec.cavity_ceiling() - p.BUTTON_WASHER_T
+              - p.BUTTON_NUT_T / 2) * Cylinder(
         p.BUTTON_NUT_D / 2, p.BUTTON_NUT_T)
-    return plate + thread + nut
+    return plate + thread + washer + nut
 
 
 def button(spec: p.BodySpec) -> object:
@@ -114,9 +117,11 @@ def button(spec: p.BodySpec) -> object:
         Part: Ø20 x 9 cap with its actuator pocket, on the switch's plate.
     """
     floor = spec.height - p.BUTTON_SEAT_DEPTH + p.BUTTON_PLATE_T
-    cap = Pos(0, 0, floor + p.BUTTON_CAP_H / 2) * Cylinder(
+    y = (spec.y_front(spec.height - 1.0)
+         + spec.depth(spec.height - 1.0) / 2)
+    cap = Pos(0, y, floor + p.BUTTON_CAP_H / 2) * Cylinder(
         p.BUTTON_CAP_D / 2, p.BUTTON_CAP_H)
-    cap -= Pos(0, 0, floor + p.BUTTON_ACTUATOR_DEPTH / 2 - 0.05) * Cylinder(
+    cap -= Pos(0, y, floor + p.BUTTON_ACTUATOR_DEPTH / 2 - 0.05) * Cylinder(
         p.BUTTON_ACTUATOR / 2, p.BUTTON_ACTUATOR_DEPTH)
     return cap
 

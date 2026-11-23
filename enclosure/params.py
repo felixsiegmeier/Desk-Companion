@@ -138,16 +138,21 @@ TONGUE_Z = PLATE_Z + PLATE_H / 2 - TONGUE_H / 2  #: centre, flush with the top e
 # exactly what the 10.3 mm hole did.
 BUTTON_HOLE = 7.2
 BUTTON_SEAT_D = 21.0  #: 0.5 mm per side around the 20 mm cap
-BUTTON_SEAT_DEPTH = 1.2
+# 2.3 leaves 1.2 mm of material between the seat's floor and the cavity's
+# ceiling. That is what the switch's 5 mm thread can clamp once its washer and
+# nut are on: 5.0 - 0.5 - 3.2 = 1.3. At the old 1.2 the seat left 2.3 mm and the
+# nut caught only the first quarter turn on the 6 mm button tile.
+BUTTON_SEAT_DEPTH = 2.3
 BUTTON_CAP_D = 20.0
 BUTTON_CAP_H = 9.0
 BUTTON_ACTUATOR = 6.4  #: measured; the cap's pocket fits the actuator
 BUTTON_PLATE_D = 9.6  #: chrome plate behind the cap, measured
 BUTTON_PLATE_T = 1.2
 BUTTON_THREAD_D = 6.72  #: measured across the thread
-BUTTON_THREAD_L = 5.0
+BUTTON_THREAD_L = 5.0  #: measured: 4.8 mm of tile plus a quarter turn
 BUTTON_NUT_D = 11.8
-BUTTON_NUT_T = 2.4
+BUTTON_NUT_T = 3.2
+BUTTON_WASHER_T = 0.5
 # 7.2 left no travel: the cap bottomed out on the switch and could not be
 # pressed. Measured travel needed 3 mm, so 4.2.
 BUTTON_ACTUATOR_DEPTH = 4.2

@@ -53,7 +53,7 @@ The viewer has no file dialog: it displays whatever a Python process sends with
 | `diffuser.stl` | 54.0 × 4.6 × 1.0 | 0.3 cm³ | fits both |
 | `tile_display.stl` | 48.8 × 56.7 × 3.5 | 4.7 cm³ | the display's opening and lip |
 | `tile_led.stl` | 65.7 × 19.2 × 6.0 | 4.4 cm³ | the strip pocket |
-| `tile_button.stl` | 30 × 30 × 6.0 | 4.8 cm³ | seat and thread hole |
+| `tile_button.stl` | 30 × 30 × 3.5 | 2.3 cm³ | seat and thread hole, as thick as the body |
 
 The two bodies differ only in silhouette; faceplate, button and diffuser are
 shared, the base follows the footprint.
@@ -85,8 +85,9 @@ Front is `-Y`, up is `+Z`, the floor is `z = 0`.
   cut against the shell shrunk by one wall, so it follows the dome instead of
   poking through it. It only fits because the display sits 2 mm lower: above the
   module the cavity is 14.15 mm high and the board is 14.2.
-- Button seat Ø21 × 1.2 on top, Ø7.2 thread hole (thread measured 6.72,
-  chrome plate 9.6).
+- Button seat Ø21 × 2.3 on top, Ø7.2 thread hole (thread measured 6.72, chrome
+  plate 9.6). The seat's depth is the switch's thread budget: 1.2 mm of material
+  left for washer and nut, because the thread is only 5 mm long.
 - Speaker: pad 34 × 44 on the right flank, 8 mm forward of the flank's
   centre, Ø1.2 grille. The pocket is cut against the shell shrunk by 1.5 mm,
   not as a straight prism, so it follows the curve and cannot break through.

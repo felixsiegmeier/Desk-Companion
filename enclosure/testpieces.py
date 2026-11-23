@@ -23,7 +23,10 @@ from build123d import (
 import params as p
 
 DISPLAY_T = 3.5
-BUTTON_T = 6.0
+# The button tile's thickness is the interface: the switch's thread has to pass
+# the seat plus the body's material and still take washer and nut.
+BUTTON_T = p.BUTTON_SEAT_DEPTH + (p.BODY_A.height - p.BUTTON_SEAT_DEPTH
+                                  - p.BODY_A.cavity_ceiling())
 LED_T = 6.0
 
 
@@ -45,9 +48,11 @@ def _prism(shape, z_front: float, z_back: float):
 def display() -> object:
     """Builds the display tile: the opening and the lip its glass rests on.
 
-    The front face is the top, so the 1 mm lip becomes a 1.7 mm bridge and the
-    module is laid in from below, exactly as it sits in the body. Look through
-    the window afterwards: the glass must be centred in it, not the board.
+    The **lip is on the bed**. The other way round the 1 mm plate spanned the
+    36.8 x 44.7 opening with nothing under it: the slicer puts a top skin over
+    7.7 cm2 of air and the window's rim tears away. Printed this way the bed
+    carries the lip and the frame grows on its outer edge, so there is no
+    overhang at all. The module is laid in from above, glass down.
 
     Returns:
         Part: 49 x 57 x 3.5 tile.
@@ -56,9 +61,9 @@ def display() -> object:
         p.DISPLAY_OPENING_W + 12.0, p.DISPLAY_OPENING_H + 12.0, DISPLAY_T)
     plate -= _prism(Pos(0, 0) * RectangleRounded(
         p.DISPLAY_OPENING_W, p.DISPLAY_OPENING_H, 1.5),
-        -1.0, DISPLAY_T - p.DISPLAY_LIP)
+        p.DISPLAY_LIP, DISPLAY_T + 1.0)
     plate -= _prism(Pos(0, -p.DISPLAY_GLASS_SHIFT) * Circle(
-        p.DISPLAY_WINDOW / 2), DISPLAY_T - p.DISPLAY_LIP, DISPLAY_T + 1.0)
+        p.DISPLAY_WINDOW / 2), -1.0, p.DISPLAY_LIP)
     return plate
 
 

@@ -186,6 +186,17 @@ def main() -> int:
             interference(f"body_{suffix} vs diffuser", parts[f"body_{suffix}"], parts["diffuser"]),
         ])
 
+    print("\nbutton stack")
+    for suffix, spec in (("a", params.BODY_A), ("b", params.BODY_B)):
+        panel = spec.height - params.BUTTON_SEAT_DEPTH - spec.cavity_ceiling()
+        need = params.BUTTON_WASHER_T + params.BUTTON_NUT_T
+        spare = params.BUTTON_THREAD_L - panel - need
+        print(f"  body_{suffix}: {panel:.1f} mm material, thread "
+              f"{params.BUTTON_THREAD_L:.1f}, washer+nuts {need:.1f}, "
+              f"{spare:+.1f} mm spare")
+        if spare < 0:
+            failures.append(f"body_{suffix}: button thread {spare:.1f} mm short")
+
     print("\npart checks: bought parts as placeholders, every pair")
     for suffix, spec in (("a", params.BODY_A), ("b", params.BODY_B)):
         solids = {
