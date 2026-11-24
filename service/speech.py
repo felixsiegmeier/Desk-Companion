@@ -882,7 +882,15 @@ class Spoken:
                     } for index, call in enumerate(calls)],
                 })
                 for index, call in enumerate(calls):
-                    result = await execute(call, self._device)
+                    # A failing tool (no DNS, a timeout) must not end the turn:
+                    # the model then has to say so instead of going silent.
+                    try:
+                        result = await execute(call, self._device)
+                    except Exception as exc:  # noqa: BLE001 - reported to the model
+                        print(f"tool[{self._device}]: {call['name']} failed: "
+                              f"{type(exc).__name__}: {exc}", flush=True)
+                        result = ("Fehler: das konnte ich gerade nicht abfragen. "
+                                  "Sag das dem Kind ehrlich, kurz.")
                     turns.log_action(self._device, call["name"],
                                      call["arguments"] or "{}", result)
                     print(f"tool[{self._device}]: {call['name']} -> {result}",

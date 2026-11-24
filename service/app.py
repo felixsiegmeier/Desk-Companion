@@ -484,6 +484,11 @@ async def run_turn(audio: bytes, voice: str, device: str,
         if speech.is_abort_request(transcript):
             print(f"turn[{dev}]: abgebrochen | {transcript!r}", flush=True)
             return Response(status_code=204)
+        if not transcript and follow_up:
+            # The latch heard something that was not speech: a noise burst, or
+            # the room still ringing from the last answer. Say nothing.
+            print(f"turn[{dev}]: follow-up without speech, ignored", flush=True)
+            return Response(status_code=204)
         if not transcript:
             transcript = ""
             emotion = "neutral"
