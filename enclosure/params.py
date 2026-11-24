@@ -170,7 +170,7 @@ BASE_FLOOR = 2.0
 """Height of the plate's top face; the bosses start here."""
 BASE_THICKNESS = 2.0
 BASE_BOSS_D = 8.0
-BASE_BOSS_H = 6.5
+BASE_BOSS_H = 7.0  #: 1.3 mm roof over the insert hole; 0.8 let a pressed insert bulge it
 BASE_INSERT_D = 4.6  #: Ruthex RX-M3x5.7
 BASE_INSERT_DEPTH = 5.7
 BASE_SCREW_CLEAR = 3.4
@@ -211,6 +211,16 @@ USB_CUT_H = 7.0
 USB_RECESS_W = 16.0
 USB_RECESS_H = 10.0
 USB_RECESS_D = 1.2
+USB_BACKING = 1.6  #: material behind the recess floor, wherever the flank falls away
+
+
+# ponytail: 0.06 mm that is not a design decision. Where the flat ceiling meets
+# the offset dome at body A's front corners, the tessellator's triangulation of
+# the plane overlaps itself at exactly 78.5 (a stray non-manifold edge in the
+# STL) and is clean from 78.56 up. The panel under the button is 1.14 mm
+# instead of 1.2; build.py prints the thread budget. The upgrade is a different
+# mesher, not a different number.
+CEILING_NUDGE = 0.06
 
 
 @dataclass(frozen=True)
@@ -308,7 +318,7 @@ class BodySpec:
 
     def cavity_ceiling(self) -> float:
         """Returns the height of the flat cavity ceiling."""
-        return self.height - 3.5
+        return self.height - 3.5 + CEILING_NUDGE
 
 
 BODY_A = BodySpec(

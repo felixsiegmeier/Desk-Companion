@@ -56,21 +56,53 @@ def outer(spec: p.BodySpec) -> object:
     return loft(sections, ruled=False)
 
 
-def cavity(spec: p.BodySpec) -> object:
+LOFT_TOP = 58.0
+"""Height up to which the cavity is the section loft."""
+
+SEAM_STEP = 0.3
+"""Ledge between the loft and the offset cavity, in millimetres."""
+
+
+def inner_shell(shell: object) -> object:
+    """Returns the outer solid shrunk by one wall, measured along the normal.
+
+    Args:
+        shell (Part): Outer solid.
+
+    Returns:
+        Part: Solid every point of which is ``WALL`` inside the outside.
+    """
+    return offset(shell, -p.WALL)
+
+
+def cavity(spec: p.BodySpec, guard: object) -> object:
     """Builds the hollow inside, open at the floor.
+
+    Up to ``LOFT_TOP`` the walls are steep and a horizontal inset of one wall is
+    the wall. Above it the dome flattens out, and a horizontal inset leaves only
+    ``WALL * sin(slope)`` there: 0.2 mm at the shoulders of body B. So the upper
+    part is the true offset of the shell, cut off flat at the ceiling.
 
     Args:
         spec (p.BodySpec): Silhouette to use.
+        guard (Part): The shell shrunk by one wall, see :func:`inner_shell`.
 
     Returns:
         Part: Solid cavity to subtract.
     """
-    ceiling = spec.cavity_ceiling()
-    heights = [z for z in (0.0, 2.0, 6.0, 12.0, 20.0, 28.0, 36.0, 44.0,
-                           52.0, 58.0) if z < ceiling]
-    heights.append(ceiling)
+    heights = (0.0, 2.0, 6.0, 12.0, 20.0, 28.0, 36.0, 44.0, 52.0)
     sections = [Plane.XY.offset(z) * p.inner_section(spec, z) for z in heights]
-    return loft(sections, ruled=False)
+    # The loft's last section is pulled in by SEAM_STEP. Where the loft and the
+    # offset meet within a few hundredths of a millimetre, the boolean leaves a
+    # sliver face and the STL has open edges; a 0.3 mm ledge is a clean one.
+    sections.append(Plane.XY.offset(LOFT_TOP) * offset(
+        p.inner_section(spec, LOFT_TOP), -SEAM_STEP))
+    lower = loft(sections, ruled=False)
+    ceiling = spec.cavity_ceiling()
+    slab_lo = LOFT_TOP
+    slab = Pos(0, 0, (slab_lo + ceiling) / 2) * Box(200.0, 200.0, ceiling - slab_lo)
+    upper = slab & guard
+    return lower + upper
 
 
 def base_bosses(spec: p.BodySpec) -> list[tuple[float, float]]:
@@ -167,7 +199,7 @@ def _led(body: object) -> object:
     return body
 
 
-def mic_face(spec: p.BodySpec) -> float:
+def mic_face(spec: p.BodySpec, guard: object = None) -> float:
     """Returns the y of the flat face the microphone board is glued to.
 
     The board's upper corner must stay inside the cavity, and above the block the
@@ -176,16 +208,20 @@ def mic_face(spec: p.BodySpec) -> float:
 
     Args:
         spec (p.BodySpec): Silhouette in use.
+        guard (Part): The shell shrunk by one wall; built if omitted.
 
     Returns:
         float: y of the pad's face.
     """
-    top = p.MIC_Z + p.MIC_D / 2
-    cave = p.inner_section(spec, min(top, spec.cavity_ceiling() - 0.1))
-    return max(p.Y_BLOCK_BACK + 0.1, cave.bounding_box().min.Y + p.MIC_FACE)
+    if guard is None:
+        guard = inner_shell(outer(spec))
+    top = min(p.MIC_Z + p.MIC_D / 2, spec.cavity_ceiling() - 0.1)
+    slab = Pos(0, 0, top) * Box(200.0, 200.0, 0.02)
+    front = (slab & guard).bounding_box().min.Y
+    return max(p.Y_BLOCK_BACK + 0.1, front + p.MIC_FACE)
 
 
-def _mic(body: object, shell: object, spec: p.BodySpec) -> object:
+def _mic(body: object, guard: object, spec: p.BodySpec) -> object:
     """Cuts the sound hole and the pad the microphone is glued to.
 
     The hole sits above the faceplate, in the body, not in the plate. Behind it
@@ -195,13 +231,12 @@ def _mic(body: object, shell: object, spec: p.BodySpec) -> object:
 
     Args:
         body (Part): Body to cut.
-        shell (Part): Outer solid, used as the offset reference.
+        guard (Part): The shell shrunk by one wall.
 
     Returns:
         Part: Body with the microphone hole and pad.
     """
-    guard = offset(shell, -p.WALL)
-    face = mic_face(spec)
+    face = mic_face(spec, guard)
     pad = _prism_y(Pos(p.MIC_X, p.MIC_Z) * Circle(p.MIC_BOSS_D / 2),
                    p.Y_FRONT, face) & guard
     if pad is not None:
@@ -295,7 +330,7 @@ def _speaker(body: object, spec: p.BodySpec, shell: object) -> object:
             if (x / 12.0) ** 2 + (z / 16.5) ** 2 <= 1.0:
                 holes += Pos(x, z) * Circle(p.GRILLE_HOLE / 2)
     return body - extrude(
-        p.side_plane(spec, p.SPEAKER_Z, y=p.SPEAKER_Y) * holes, -3.0)
+        p.side_plane(spec, p.SPEAKER_Z, y=p.SPEAKER_Y, inset=-1.0) * holes, -4.0)
 
 
 def _vents(body: object) -> object:
@@ -321,21 +356,35 @@ def _vents(body: object) -> object:
     return body
 
 
-def _usb(body: object, spec: p.BodySpec) -> object:
+def _usb(body: object, spec: p.BodySpec, shell: object) -> object:
     """Cuts the USB-C flange recess and the connector opening.
+
+    The recess floor is flat, the flank is not: the plane is tangent at the
+    centre and the wall curves away from it, so a flat 1.2 mm recess left 0.2 mm
+    of wall at the top of body B. A pad behind the floor, trimmed to the shell,
+    keeps ``USB_BACKING`` of material wherever the flank falls away.
 
     Args:
         body (Part): Body to cut.
         spec (p.BodySpec): Silhouette in use.
+        shell (Part): Outer solid; the pad is trimmed to it.
 
     Returns:
         Part: Body with the USB-C opening.
     """
-    plane = p.side_plane(spec, p.USB_Z)
+    # The cutters start 1 mm outside the tangent plane. Started on it, they left
+    # a skin 0.04-0.2 mm thick over the opening wherever the flank bulges past
+    # the plane.
+    out = 1.0
+    plane = p.side_plane(spec, p.USB_Z, inset=-out)
+    pad = extrude(plane * RectangleRounded(
+        p.USB_RECESS_W + 2.0, p.USB_RECESS_H + 2.0, 2.0),
+        -(out + p.USB_RECESS_D + p.USB_BACKING)) & shell
+    body += pad
     body -= extrude(plane * RectangleRounded(
-        p.USB_RECESS_W, p.USB_RECESS_H, 1.5), -p.USB_RECESS_D)
+        p.USB_RECESS_W, p.USB_RECESS_H, 1.5), -(out + p.USB_RECESS_D))
     body -= extrude(plane * RectangleRounded(
-        p.USB_CUT_W, p.USB_CUT_H, 1.5), -3.0)
+        p.USB_CUT_W, p.USB_CUT_H, 1.5), -(out + 3.0))
     return body
 
 
@@ -369,17 +418,18 @@ def build(spec: p.BodySpec) -> object:
         Part: Finished, closed body.
     """
     shell = outer(spec)
-    body = shell - cavity(spec)
+    guard = inner_shell(shell)
+    body = shell - cavity(spec, guard)
     body += _front_block()
     body = _rebate(body)
     body = _display(body)
     body = _led(body)
-    body = _mic(body, shell, spec)
+    body = _mic(body, guard, spec)
     body = _face_screws(body)
     body = _tongue(body)
     body = _button(body, spec)
     body = _vents(body)
     body = _speaker(body, spec, shell)
-    body = _usb(body, spec)
+    body = _usb(body, spec, shell)
     body = _base(body, spec)
     return body

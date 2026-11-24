@@ -116,7 +116,7 @@ Front is `-Y`, up is `+Z`, the floor is `z = 0`.
 5. Faceplate: top tongue into the slot, then 2× M3×6 from inside through the
    1 mm web into the bosses.
 6. Button: nut on the inside of the thread, cap pressed onto the 6 mm
-   actuator; its pocket is 4.2 mm deep so the switch can travel.
+   stem; its pocket is 2.3 mm deep so the switch can travel its 1.7 mm.
 7. Base: 4× Ruthex RX-M3x5.7 pressed into the bosses from below, plate in,
    4× M3×8 from underneath.
 8. Electronics last; the cavity is 90 × 66 at the floor and 50 mm deep at the
@@ -124,12 +124,18 @@ Front is `-Y`, up is `+Z`, the floor is `z = 0`.
 
 ## Printing
 
-- PLA, 0.4 mm nozzle; body bottom-down, faceplate and base flat, button dome
-  up, diffuser flat.
+- Body PETG, the rest PLA, 0.4 mm nozzle; body bottom-down, faceplate and base
+  flat, button dome up, diffuser flat.
 - The outside has no overhang steeper than the taper; no supports on the
   visible shell.
-- The cavity ceiling is a flat bridge about 50 × 34 mm at `z = H - 3.5`. If it
-  sags, support the inside only.
+- **Supports inside the body, in PETG.** The dome's inside faces down: 3.6-3.9 cm2
+  of it is steeper than 45° (z 70 up), plus a flat ceiling 36 × 27 mm at
+  `z = H - 3.44`. Tree supports from the bed, overhang threshold 45-50°, with a
+  roof of two layers. They stay in the cavity; the outside is untouched. About
+  0.4 cm2 more sits at z 10-20 and 60-70 (pocket tops, vents, mic pad).
+- Walls are 2.0 mm everywhere on the shell (see Checks), so 3 perimeters leave
+  room for infill. The button panel is 1.14 mm and the base inserts have a
+  1.3 mm roof; both are on purpose.
 - The USB-C opening bridges 13 mm on its top edge. If it sags, chamfer it and
   do not add supports.
 - The vents are vertical for that reason: a horizontal slot would bridge its own
@@ -144,6 +150,14 @@ box, then re-reads the exported STL and counts open and non-manifold edges
 (a closed surface has none) plus the signed volume (negative means inverted
 normals). Finally it intersects the body with faceplate, base, button and
 diffuser; each overlap must be 0.
+
+`thin_shell()` shoots every large triangle of the outer skin along its inward
+normal and reports regions where four or more samples in one 8 mm cube find a
+wall under 0.95 mm. It exists because the dome's shoulders were 0.2-0.8 mm of a
+nominal 2.0 and nothing measured it: the cavity was a cone cut per horizontal
+slice, and a horizontal inset of one wall leaves `2 * sin(slope)` on a shallow
+dome. The previous `body_b.stl` fails it with 31 regions. The designed 1.0 mm
+lips (display and LED) pass because the limit is 0.95.
 
 A ray cast from outside over the speaker pad measures the first two crossings;
 a wall reads as a short gap, a breakout as one several millimetres deep.
@@ -189,6 +203,17 @@ Each one has a reason; none is cosmetic.
    shell, and the samples run along the pad's normal, so where the flank curves
    away they read thicker. The speaker's flat face only touches the curved wall
    near its centre; a foam gasket carries the seal.
+10. **Cavity above z = 58 is the 3D offset of the shell.** Below it the loft is
+    fine, the walls are steep. Above it a horizontal inset left the shoulders
+    0.2-0.8 mm thick. The loft ends 0.3 mm inside the offset, so a clean ledge
+    joins them: with surfaces within hundredths of each other the boolean left a
+    sliver and the STL open edges. The ceiling is 0.06 mm above `H - 3.5`, which
+    only exists because at exactly 78.5 the mesher overlaps its own triangles in
+    the ceiling plane.
+11. **USB recess has a pad behind it, and the cutters start outside.** A flat
+    1.2 mm recess on a curving flank left 0.2 mm at the top of B, and cutters
+    that began on the tangent plane left a 0.04-0.2 mm skin over the opening.
+12. **Insert bosses 7.0 mm, not 6.5.** The roof over the insert hole was 0.8 mm.
 9. **One trapezoidal coat instead of a smooth pebble curve.** The taper is a
    power curve per axis; a real superellipse would need a different loft.
 

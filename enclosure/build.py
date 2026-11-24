@@ -19,6 +19,7 @@ from pathlib import Path
 
 import numpy as np
 from build123d import export_stl
+from OCP.BRepTools import BRepTools
 
 import base
 import body
@@ -99,6 +100,49 @@ def ray_hits(tris: np.ndarray, origin: np.ndarray,
     distance = np.einsum("ij,ij->i", edge2, qvec) * inv
     hit = usable & (u >= 0) & (v >= 0) & (u + v <= 1) & (distance > 1e-6)
     return np.sort(distance[hit])
+
+
+def thin_shell(tris: np.ndarray, limit: float = 0.95, cell: float = 8.0,
+               crowd: int = 4) -> list[tuple[float, np.ndarray, int]]:
+    """Finds regions where the wall is thinner than a nozzle can print.
+
+    Every large triangle of the outer skin is shot along its inward normal and
+    the wall is the distance to the next crossing. The skin is told from pockets
+    and hole walls by a ray outwards that escapes. A single low sample is a
+    tessellation artefact at a hole's rim (a Ø1.2 grille hole cut at a slant
+    reads 0.14 mm), a crowd of them is a real thin wall: that is how the dome's
+    shoulders (0.2-0.8 mm of 2.0) went unnoticed until the 3D offset.
+
+    Args:
+        tris (np.ndarray): Triangle corners, shape (n, 3, 3).
+        limit (float): Wall thickness below which a sample counts, in mm.
+        cell (float): Edge of the cube samples are grouped in.
+        crowd (int): Samples in one cell that make a region.
+
+    Returns:
+        list[tuple[float, np.ndarray, int]]: (thinnest wall, centre, samples)
+        per region, thinnest first.
+    """
+    cross = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    length = np.linalg.norm(cross, axis=1)
+    big = np.where(length / 2 > 0.5)[0]
+    cells: dict[tuple, list] = {}
+    for i in big:
+        normal = cross[i] / length[i]
+        centre = tris[i].mean(axis=0)
+        if len(ray_hits(tris, centre + normal * 1e-3, normal)):
+            continue
+        hits = ray_hits(tris, centre - normal * 1e-3, -normal)
+        if len(hits) and hits[0] < limit:
+            key = tuple((centre // cell).astype(int))
+            cells.setdefault(key, []).append((hits[0], centre))
+    found = []
+    for samples in cells.values():
+        if len(samples) >= crowd:
+            found.append((min(t for t, _ in samples),
+                          np.mean([c for _, c in samples], axis=0),
+                          len(samples)))
+    return sorted(found, key=lambda r: r[0])
 
 
 def describe(name: str, part) -> dict:
@@ -236,9 +280,19 @@ def main() -> int:
     print()
     for name, part in parts.items():
         path = EXPORT / f"{name}.stl"
-        # 0.15 mm chordal deviation is finer than the nozzle can print.
-        export_stl(part, str(path), tolerance=0.15, angular_tolerance=0.25)
-        stats = stl_stats(path)
+        # 0.15 mm chordal deviation is finer than the nozzle can print. The
+        # offset faces of the dome tessellate differently with every setting
+        # and a few settings leave a stray edge where the ceiling plane meets
+        # them, so the first setting that closes the mesh is the one kept.
+        for tolerance, angular in ((0.15, 0.25), (0.2, 0.5), (0.1, 0.3),
+                                   (0.12, 0.2), (0.25, 0.5), (0.08, 0.2)):
+            # OCC keeps the first triangulation unless it is cleared.
+            BRepTools.Clean_s(part.wrapped)
+            export_stl(part, str(path), tolerance=tolerance,
+                       angular_tolerance=angular)
+            stats = stl_stats(path)
+            if not (stats["open_edges"] or stats["non_manifold"]):
+                break
         print(f"{name:12s} {path.stat().st_size / 1024:7.0f} kB  "
               f"tris={stats['triangles']:6d} open={stats['open_edges']} "
               f"nonmanifold={stats['non_manifold']} "
@@ -274,6 +328,14 @@ def main() -> int:
         # reads as a jump into the cavity, well past 4 mm.
         if low < 1.0 or high > 4.0:
             failures.append(f"body_{suffix}: speaker wall {low:.2f}..{high:.2f} mm")
+
+        thin = thin_shell(tris)
+        print(f"  body_{suffix} thin regions (< 0.95 mm, 4+ samples): {len(thin)}")
+        for wall, at, count in thin[:5]:
+            print(f"    {wall:.2f} mm at x={at[0]:.0f} y={at[1]:.0f} z={at[2]:.0f} "
+                  f"({count} samples)")
+        if thin:
+            failures.append(f"body_{suffix}: {len(thin)} regions thinner than 0.95 mm")
 
     print()
     paper.main()
