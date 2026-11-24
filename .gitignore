@@ -24,3 +24,6 @@ prototypes/singing/out/
 
 # faces prototype: generated previews
 prototypes/faces/out/
+
+# vad simulator build output
+prototypes/vad/out/

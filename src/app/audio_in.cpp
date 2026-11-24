@@ -10,57 +10,108 @@ namespace {
 
 // Two thresholds: a high one to start, a low one to keep going. A single
 // threshold cut people off whenever a word ended quietly.
-// All thresholds are multiples of the measured noise floor. A quiet desk and
-// a room with a fan must both work without touching constants.
-constexpr float kWakeFactor = 3.0f;
-constexpr float kWakeMargin = 120.0f;
+//
+// The room is the baseline. Nothing is learned before the child speaks: a child
+// often talks while pressing the button, so there is no quiet before a turn.
+// The quiet that is certain is the one after a turn's speech has ended; the
+// turn that just finished leaves it behind as the baseline for the next one.
+// Start is the baseline plus a margin, stop is a drop below the baseline (or
+// below a fraction of the turn's loudest level, whichever is higher).
+constexpr float kWakeFactor = 1.8f;
+constexpr float kWakeMargin = 80.0f;
 // After an answer the microphone listens into the room; a distant conversation
-// must not start a turn. The margin used to be 250, which put the latch at
-// ~276 rms - a child at the desk often peaks at 200 and was never heard (three
-// missed follow-ups in a row, 2026-11-23). The amplifier is muted before the
-// latch starts, so the room really is quiet; 160 is one step above the button's
-// 120 and still above a conversation across the room.
-constexpr float kStrictWakeFactor = 4.0f;
-constexpr float kStrictWakeMargin = 160.0f;
+// must not start a turn. The latch margin is a little above the button's.
+constexpr float kStrictWakeFactor = 2.0f;
+constexpr float kStrictWakeMargin = 120.0f;
+constexpr float kFloorMinimum = 18.0f;
+// Until a turn has ended once there is no baseline: the quietest frames stand in.
+constexpr float kFloorFallback = 2.2f;
 constexpr float kStopFactor = 1.8f;
 constexpr float kStopMargin = 45.0f;
-constexpr float kFloorMinimum = 18.0f;
+// The stop threshold above the baseline: 1.2x plus a few counts of noise.
+constexpr float kBaselineStop = 1.2f;
+constexpr float kBaselinePad = 8.0f;
+// The 1.5 s mean is an average, the baseline is a median: a steady background
+// has a mean about 15 % above its median.
+constexpr float kMeanOverMedian = 1.15f;
+// A baseline needs this many quiet frames (0.5 s) to replace the old one.
+constexpr uint16_t kBaselineMinFrames = 25;
+// Quiet at the end of a turn: the last second before it stops.
+constexpr uint16_t kBaselineFrames = 50;
+// One turn moves the baseline by at most this factor. The stop happens on a dip
+// of the background, so a single turn can estimate low; a speech tail can
+// estimate high. Neither should carry over to the next turn in full.
+constexpr float kBaselineStep = 1.3f;
+// Drop relative to the turn's loudest level: about -9 dB.
+constexpr float kDropFraction = 0.35f;
+// A drop of the mean below the stop threshold has to last this long (0.5 s).
+constexpr uint16_t kDropFrames = 25;
+// The 1.5 s window is mostly speech for a while after the trigger; a soft voice
+// in a noisy room looks like silence for that time, so no stop is judged early.
+constexpr uint32_t kHoldFrames = 60;
+// Caps the turn; the 25 s buffer is only the hard limit.
+constexpr uint32_t kMaxSpeechMs = 15000;
+// After a reply the room rings for up to a second (rms 650-1200 at the start of
+// the latch). The trigger waits until the level has been below the start
+// threshold for a few frames, or this long, so the reply's own tail is not taken
+// for a child.
+constexpr uint16_t kSettleFrames = 5;
+constexpr uint32_t kSettleMaxMs = 2200;
+// Stops on a steady background that is above a loud speech peak (a bump, a
+// fan): the cap above a real peak only applies when the peak stands out.
+constexpr float kSpeechOverRoom = 2.2f;
+constexpr float kAmbientCap = 0.55f;
 // If nobody speaks at all, give up instead of running into the 25 s cap.
 constexpr uint32_t kNoSpeechMs = 6000;
+constexpr float kHpAlpha = 0.995f;  // one-pole high-pass, about 13 Hz
 
 i2s_chan_handle_t gRx = nullptr;
 int16_t* gBuffer = nullptr;
 size_t gPos = 0;
 size_t gSpeechStart = 0;
+// Where the last false start ended. The next speech must not reach back past it:
+// the reply's ring-down sent with a real answer made "Vielen Dank." out of it.
+size_t gRearmPos = 0;
 uint16_t gAbove = 0;
+uint16_t gQuiet = 0;
+uint16_t gBelow = 0;
 uint16_t gVoiced = 0;
-// Persists across captures: the room does not change between turns, so the
-// second turn already knows the noise floor.
-float gFloor = 22.0f;
-uint32_t gFrames = 0;
-float gLevel = 0.0f;
-bool gStrict = false;
-float gLastRms = 0.0f;
+bool gSettled = true;
 bool gTriggered = false;
-bool gCalibratedOnce = false;
+bool gStrict = false;
 bool gEnabled = false;
+bool gCalibratedOnce = false;
+uint32_t gGuardMs = 600;
+uint32_t gFrames = 0;
+uint32_t gTriggerFrame = 0;
+float gLevel = 0.0f;
+float gLastRms = 0.0f;
+// Persists across captures: a turn leaves its quiet behind for the next one.
+float gBaseline = 0.0f;
+// Persists as a fallback until the first turn has ended.
+float gFloor = 22.0f;
+// Loudest 1.5 s mean since the trigger; does not fade within a turn.
+float gPeak = 0.0f;
+float gSpeechRef = 0.0f;
 
-float gHpPrevIn = 0.0f;
-float gHpPrevOut = 0.0f;
-constexpr float kHpAlpha = 0.995f;  // one-pole high-pass, about 13 Hz
-
-// Rolling window for the stop condition. Isolated spikes (a breath, a lip
-// smack) must not keep the recording alive forever.
+// Rolling window of the last 1.5 s of frame levels, for the stop condition.
+// Isolated spikes (a breath, a lip smack) must not keep the recording alive.
 float gWindow[kSilenceFrames] = {};
 uint16_t gWindowPos = 0;
 uint16_t gWindowFilled = 0;
 float gWindowSum = 0.0f;
-float gSpeechRef = 0.0f;
-uint32_t gGuardMs = kDefaultGuardMs;
+
+// Frame levels of the last second, the candidates for the next baseline.
+float gRecent[kBaselineFrames] = {};
+uint16_t gRecentPos = 0;
+uint16_t gRecentN = 0;
+
+float gHpPrevIn = 0.0f;
+float gHpPrevOut = 0.0f;
 
 constexpr size_t kMaxSamples = kSampleRate * kMaxSeconds;
 
-/** Computes the frame level and updates the noise floor estimate. */
+/** Computes the frame level and tracks the quietest recent level. */
 float analyseFrame(const int16_t* frame, size_t count) {
   double sum = 0.0;
   for (size_t i = 0; i < count; ++i) {
@@ -70,9 +121,8 @@ float analyseFrame(const int16_t* frame, size_t count) {
   gLastRms = rms;
   gLevel = rms > 8000.0f ? 1.0f : rms / 8000.0f;
 
-  // Tracks the quietest recent level, not the average: speech is transient
-  // and would drag an average up. Rising is slow so a fan or a conversation
-  // does not lift it within one turn.
+  // Used only as the fallback until a turn has ended. Rises slowly, so a
+  // talking child does not lift it within one turn.
   if (rms < gFloor) {
     gFloor = gFloor * 0.90f + rms * 0.10f;
   } else {
@@ -97,28 +147,101 @@ float windowMean() {
   return gWindowSum / (gWindowFilled > 0 ? gWindowFilled : 1);
 }
 
+/** The level the room sits at: the baseline, or the quietest frames before one. */
+float roomLevel() {
+  return gBaseline > 0.0f ? gBaseline : gFloor * kFloorFallback;
+}
+
 float wakeThreshold() {
   const float factor = gStrict ? kStrictWakeFactor : kWakeFactor;
   const float margin = gStrict ? kStrictWakeMargin : kWakeMargin;
-  const float relative = gFloor * factor;
-  const float additive = gFloor + margin;
+  const float room = roomLevel();
+  const float relative = room * factor;
+  const float additive = room + margin;
   return relative > additive ? relative : additive;
 }
 
-// Follows both the room and the speaker: the majority of the speech level
-// wins, so a quiet voice is not cut off earlier than a loud one.
+/** The mean level below which the turn counts as over. */
 float stopThreshold() {
-  // 30 % of the recent speech level: a drop of about 10 dB ends the turn.
-  const float relative = gSpeechRef * 0.30f;
+  const float room = roomLevel();
   float value = gFloor * kStopFactor;
   const float additive = gFloor + kStopMargin;
   if (additive > value) {
     value = additive;
   }
+  float ambient = room * kBaselineStop + kBaselinePad;
+  if (gPeak > room * kSpeechOverRoom && ambient > gPeak * kAmbientCap) {
+    ambient = gPeak * kAmbientCap;
+  }
+  if (ambient > value) {
+    value = ambient;
+  }
+  // The drop is measured against this turn's loudest level. It does not fade
+  // during the turn: a fading reference fell below the room after ~10 s and the
+  // recording never ended (2026-11-24).
+  const float relative = gPeak * kDropFraction;
   if (relative > value) {
     value = relative;
   }
   return value;
+}
+
+void pushRecent(float rms) {
+  gRecent[gRecentPos] = rms;
+  gRecentPos = static_cast<uint16_t>((gRecentPos + 1) % kBaselineFrames);
+  if (gRecentN < kBaselineFrames) {
+    ++gRecentN;
+  }
+}
+
+/**
+ * Takes the quiet at the end of a turn as the baseline for the next one.
+ *
+ * Called once the turn has ended: the last second before the stop is after the
+ * speech, so it is the room without the child. A median ignores a single
+ * bump; the mean factor is applied because the stop compares means.
+ */
+void learnBaselineFromEnd() {
+  if (gRecentN < kBaselineMinFrames) {
+    return;
+  }
+  float sorted[kBaselineFrames];
+  for (uint16_t i = 0; i < gRecentN; ++i) {
+    sorted[i] = gRecent[i];
+  }
+  // Insertion sort: at most 50 values, once per turn.
+  for (uint16_t i = 1; i < gRecentN; ++i) {
+    const float v = sorted[i];
+    uint16_t k = i;
+    while (k > 0 && sorted[k - 1] > v) {
+      sorted[k] = sorted[k - 1];
+      --k;
+    }
+    sorted[k] = v;
+  }
+  float fresh = sorted[gRecentN / 2] * kMeanOverMedian;
+  if (gBaseline > 0.0f) {
+    const float lo = gBaseline / kBaselineStep;
+    const float hi = gBaseline * kBaselineStep;
+    fresh = fresh < lo ? lo : (fresh > hi ? hi : fresh);
+    gBaseline = (gBaseline + fresh) * 0.5f;
+  } else {
+    gBaseline = fresh;
+  }
+  Serial.printf("vad: baseline %.0f from %u frames\n", gBaseline,
+                static_cast<unsigned>(gRecentN));
+}
+
+/** Goes back to waiting for speech after a false start. */
+void rearm() {
+  gRearmPos = gPos;
+  gTriggered = false;
+  gAbove = 0;
+  gVoiced = 0;
+  gSpeechStart = 0;
+  gSpeechRef = 0.0f;
+  gPeak = 0.0f;
+  gBelow = 0;
 }
 
 /** Warms the high-pass on the samples that are thrown away. */
@@ -166,15 +289,22 @@ void startCapture(uint32_t guardMs, bool strict) {
   gStrict = strict;
   gPos = 0;
   gSpeechStart = 0;
+  gRearmPos = 0;
   gAbove = 0;
+  gQuiet = 0;
+  gBelow = 0;
+  gSettled = !strict;
   gVoiced = 0;
   gTriggered = false;
   gFrames = 0;
-  gFloor = 40.0f;
+  gTriggerFrame = 0;
   gWindowPos = 0;
   gWindowFilled = 0;
   gWindowSum = 0.0f;
   gSpeechRef = 0.0f;
+  gPeak = 0.0f;
+  gRecentPos = 0;
+  gRecentN = 0;
   for (uint16_t i = 0; i < kSilenceFrames; ++i) {
     gWindow[i] = 0.0f;
   }
@@ -234,7 +364,8 @@ Result poll(bool evaluate) {
 
   if (!gCalibratedOnce) {
     gCalibratedOnce = true;
-    Serial.printf("vad: noise floor %.0f, wake %.0f\n", gFloor, wakeThreshold());
+    Serial.printf("vad: floor %.0f, baseline %.0f, wake %.0f\n", gFloor,
+                  gBaseline, wakeThreshold());
   }
 
   if (!evaluate || elapsedMs < gGuardMs) {
@@ -242,37 +373,76 @@ Result poll(bool evaluate) {
   }
   pushWindow(rms);
 
+  if (!gTriggered && !gSettled) {
+    if (rms < wakeThreshold()) {
+      if (++gQuiet >= kSettleFrames) {
+        gSettled = true;
+      }
+    } else {
+      gQuiet = 0;
+    }
+    if (elapsedMs >= kSettleMaxMs) {
+      gSettled = true;
+    }
+    if (!gSettled) {
+      return gPos >= kMaxSamples ? Result::kOverflow : Result::kRecording;
+    }
+  }
+
   if (!gTriggered) {
     if (rms > wakeThreshold()) {
       if (++gAbove >= kTriggerFrames) {
         gTriggered = true;
-        gSpeechStart = gPos > kPreRollSamples ? gPos - kPreRollSamples : 0;
+        gTriggerFrame = gFrames;
+        const size_t preroll =
+            gPos > kPreRollSamples ? gPos - kPreRollSamples : 0;
+        gSpeechStart = preroll > gRearmPos ? preroll : gRearmPos;
         gVoiced = kTriggerFrames;
+        Serial.printf("vad: trigger at %.1f s, baseline %.0f, wake %.0f\n",
+                      gFrames * 0.02f, gBaseline, wakeThreshold());
       }
     } else {
       gAbove = 0;
-    }
-    if (gFrames * kFrameSamples * 1000 / kSampleRate > kNoSpeechMs) {
-      return Result::kTooShort;
+      if (gFrames * kFrameSamples * 1000 / kSampleRate > kNoSpeechMs) {
+        return Result::kTooShort;
+      }
     }
     return gPos >= kMaxSamples ? Result::kOverflow : Result::kRecording;
   }
 
-  // The speech reference forgets loud moments gradually (half-life ~7 s), so
-  // a single loud word cannot keep the threshold high for the whole turn,
-  // while speaking more quietly does not end the recording immediately.
-  gSpeechRef *= 0.998f;
+  // The speech reference is the 1.5 s mean; the drop is measured against its
+  // loudest value during the turn.
+  pushRecent(rms);
   const float mean = windowMean();
-  if (mean > gSpeechRef) {
-    gSpeechRef = mean;
+  if (mean > gPeak) {
+    gPeak = mean;
   }
-  if (rms > stopThreshold()) {
+  const float stop = stopThreshold();
+  if (rms > stop) {
     ++gVoiced;
   }
 
-  // Stop on the average of the last 1.5 s, not on consecutive quiet frames.
-  if (mean < stopThreshold()) {
-    return gVoiced < kMinSpeechFrames ? Result::kTooShort : Result::kDone;
+  const uint32_t since = gFrames - gTriggerFrame;
+  const bool capped = since * kFrameSamples * 1000 / kSampleRate >= kMaxSpeechMs;
+  // The drop has to last: one quiet window is a breath, half a second below the
+  // threshold is the end of the sentence.
+  gBelow = mean < stop ? gBelow + 1 : 0;
+  const bool quiet = since >= kHoldFrames && gBelow >= kDropFrames;
+  if (quiet || capped) {
+    Serial.printf("vad: end %s after %.1f s, mean %.0f, stop %.0f, baseline "
+                  "%.0f, peak %.0f, voiced %u\n",
+                  capped ? "cap" : "quiet", since * 0.02f, mean, stop, gBaseline,
+                  gPeak, static_cast<unsigned>(gVoiced));
+    if (gVoiced < kMinSpeechFrames) {
+      // It never sounded like speech: a burst of noise fired the trigger.
+      // Keep listening instead of ending the turn on a false start.
+      rearm();
+      return gPos >= kMaxSamples ? Result::kOverflow : Result::kRecording;
+    }
+    if (quiet) {
+      learnBaselineFromEnd();
+    }
+    return Result::kDone;
   }
   return gPos >= kMaxSamples ? Result::kOverflow : Result::kRecording;
 }
