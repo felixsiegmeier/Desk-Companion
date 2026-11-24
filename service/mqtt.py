@@ -16,11 +16,15 @@ import os
 
 import paho.mqtt.publish as publish
 
+import lights
+
 HOST = os.environ.get("MQTT_HOST", "127.0.0.1")
-# Long enough for "leuchte hell", short enough that the strip does not hide the
-# device state for minutes.
+# A colour is a guest, not a state: two minutes is enough for "leuchte hell".
+# A night light is the exception and gets its own, much longer cap below.
 MAX_SECONDS = 120
 MAX_COLOURS = 3
+NIGHT_MAX_SECONDS = 120 * 60
+NIGHT_LEVEL = 0.15
 PORT = int(os.environ.get("MQTT_PORT", "1883"))
 
 # Colour names the model may use. Mapping here, not in the prompts: the model
@@ -39,40 +43,45 @@ COLOURS = {
 }
 
 
-def _publish(topic: str, payload: str) -> None:
+def _publish(topic: str, payload: str, retain: bool = False) -> None:
     """Publishes one message and waits for the broker to accept it.
 
     Args:
         topic (str): Full topic name.
         payload (str): Message body.
+        retain (bool): Keep the last value for the next subscriber.
     """
-    publish.single(topic, payload, hostname=HOST, port=PORT, qos=1)
+    publish.single(topic, payload, hostname=HOST, port=PORT, qos=1,
+                   retain=retain)
 
 
-async def publish_async(topic: str, payload: str) -> None:
+async def publish_async(topic: str, payload: str,
+                        retain: bool = False) -> None:
     """Publishes without blocking the event loop.
 
     Args:
         topic (str): Full topic name.
         payload (str): Message body.
+        retain (bool): Keep the last value for the next subscriber.
     """
-    await asyncio.to_thread(_publish, topic, payload)
+    await asyncio.to_thread(_publish, topic, payload, retain)
 
 
 def _payload(table: list[tuple[int, int, int]], level: float,
-             seconds: int) -> str:
+             seconds: int, cap: int = MAX_SECONDS) -> str:
     """Builds the wire format: level,seconds,count,r,g,b,...
 
     Args:
         table (list[tuple[int, int, int]]): One RGB triple per colour.
         level (float): Brightness 0..1.
-        seconds (int): Duration, capped at ``MAX_SECONDS``.
+        seconds (int): Duration, capped at ``cap``.
+        cap (int): Maximum duration in seconds.
 
     Returns:
         str: CSV payload for the device.
     """
     level = min(max(float(level), 0.0), 1.0)
-    seconds = max(1, min(int(seconds), MAX_SECONDS))
+    seconds = max(1, min(int(seconds), cap))
     body = f"{level:.2f},{seconds},{len(table)}"
     return body + "".join(f",{r},{g},{b}" for r, g, b in table)
 
@@ -136,11 +145,15 @@ async def paused(device: str, on: bool) -> None:
 async def night(device: str, on: bool) -> None:
     """Tells a device to dim down for the night.
 
+    Retained, unlike a colour: a device that reboots at 3 a.m. must get the
+    darkness back when it subscribes, without waiting for a service restart.
+
     Args:
         device (str): Device id.
         on (bool): True to go dark.
     """
-    await publish_async(f"desk/{device}/night", "1" if on else "0")
+    await publish_async(f"desk/{device}/night", "1" if on else "0",
+                        retain=True)
 
 
 async def volume(device: str, step: int) -> None:
@@ -181,6 +194,7 @@ async def set_light(device: str, colours: list[str] | str, level: float = 1.0,
 
     payload = _payload(table, level, seconds)
     await publish_async(f"desk/{device}/light", payload)
+    lights.remember(device, table, level, seconds)
 
     spoken = " und ".join(names)
     return (f"Das Licht steht auf {spoken} mit {int(level * 100)} % fuer "
@@ -202,6 +216,38 @@ async def set_light_rgb(device: str, rgb: tuple[int, int, int],
     """
     table = [(min(max(int(rgb[0]), 0), 255), min(max(int(rgb[1]), 0), 255),
               min(max(int(rgb[2]), 0), 255))]
+    level = min(max(float(level), 0.0), 1.0)
+    seconds = max(1, min(int(seconds), MAX_SECONDS))
     await publish_async(f"desk/{device}/light", _payload(table, level, seconds))
+    lights.remember(device, table, level, seconds)
     r, g, b = table[0]
     return f"Licht auf #{r:02x}{g:02x}{b:02x}."
+
+
+async def night_light(device: str, minutes: int = 15) -> str:
+    """Dims the current colour down for the night.
+
+    A colour the child already picked is kept, only dimmer and for longer. With
+    no active colour the strip falls back to warm white. Unlike a normal colour,
+    this one has to outlast the two-minute cap: it is the light the child falls
+    asleep with. Night mode is switched on by the caller, so the face goes dark
+    but the strip stays visible.
+
+    Args:
+        device (str): Device id.
+        minutes (int): Duration, clamped to 1..120.
+
+    Returns:
+        str: A short confirmation.
+    """
+    span = max(1, min(120, int(minutes)))
+    current = lights.active(device)
+    if current:
+        table = [(int(r), int(g), int(b)) for r, g, b in current["table"]]
+    else:
+        table = [COLOURS["warmweiss"]]
+    seconds = span * 60
+    payload = _payload(table, NIGHT_LEVEL, seconds, cap=NIGHT_MAX_SECONDS)
+    await publish_async(f"desk/{device}/light", payload)
+    lights.remember(device, table, NIGHT_LEVEL, seconds)
+    return f"Nachtlicht an, {span} Minuten."

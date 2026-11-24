@@ -25,6 +25,7 @@ import llm
 import home
 import json
 
+import lights
 import mqtt
 import night as night_state
 import notices
@@ -78,6 +79,10 @@ PENDING = Path(__file__).parent / "state" / "pending.json"
 
 app = FastAPI(title="Desk Companion", version="0.2.0")
 
+# Keep a reference to fire-and-forget tasks, otherwise the event loop may
+# collect them before they finish.
+_background_tasks: set[asyncio.Task] = set()
+
 
 @app.on_event("startup")
 async def start_background() -> None:
@@ -85,6 +90,7 @@ async def start_background() -> None:
     pause_state.load()
     night_state.load()
     volume_state.load()
+    lights.load()
     timers.start(timer_fired, on_done=clear_timer_ring)
     reminders.start(announce_text, publish_soon)
     home.start()
@@ -318,6 +324,7 @@ async def speech_to_text(file: UploadFile = File(...)) -> dict:
     try:
         text = await stt.transcribe(audio)
     except Exception as exc:  # noqa: BLE001
+        print(f"stt: failed: {type(exc).__name__}: {exc}", flush=True)
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return {"text": text, "bytes": len(audio)}
 
@@ -334,6 +341,27 @@ def resolve_device(device: str) -> str:
     return device if device and prompting.known(device) else prompting.DEFAULT_DEVICE
 
 
+async def _summarize_expired(device: str, messages: list[dict],
+                             summary: str) -> None:
+    """Summarises an expired session without blocking the next turn.
+
+    Only the turn log and the nightly memory job read this note, so the answer
+    to the child must not wait for it.
+
+    Args:
+        device (str): Device id.
+        messages (list[dict]): Messages of the expired session.
+        summary (str): Summary the expired session already carried.
+    """
+    try:
+        note = await llm.summarize(messages, summary)
+        turns.log(device, "[Sitzung beendet]", note)
+        print(f"session[{device}]: expired conversation summarized", flush=True)
+    except Exception as exc:  # noqa: BLE001 - the next turn must not care
+        print(f"session[{device}]: summary failed: "
+              f"{type(exc).__name__}: {exc}", flush=True)
+
+
 async def prepare(device: str) -> None:
     """Starts or refreshes the session and compresses it when it gets long.
 
@@ -342,11 +370,12 @@ async def prepare(device: str) -> None:
     """
     _, expired = conv.get(device)
     if expired and expired["messages"]:
-        try:
-            note = await llm.summarize(expired["messages"], expired["summary"])
-            turns.log(device, "[Sitzung beendet]", note)
-        except Exception:  # noqa: BLE001 - a lost summary must not break the turn
-            pass
+        print(f"session[{device}]: summarizing {len(expired['messages'])} "
+              f"expired messages in background", flush=True)
+        task = asyncio.create_task(
+            _summarize_expired(device, expired["messages"], expired["summary"]))
+        _background_tasks.add(task)
+        task.add_done_callback(_background_tasks.discard)
     if conv.over_budget(device):
         dropped = conv.take_oldest(device)
         if dropped:
@@ -395,6 +424,7 @@ async def language_model(payload: dict, device: str = Query(default="")) -> dict
                                prompting.system_prompt(dev))
         emotion, reply = speech.split_tag(answer)
     except Exception as exc:  # noqa: BLE001
+        print(f"llm[{dev}]: failed: {type(exc).__name__}: {exc}", flush=True)
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     conv.add(dev, text, reply)
     turns.log(dev, text, reply)
@@ -402,7 +432,8 @@ async def language_model(payload: dict, device: str = Query(default="")) -> dict
 
 
 async def run_turn(audio: bytes, voice: str, device: str,
-                   probe: bool = False) -> StreamingResponse:
+                   probe: bool = False,
+                   follow_up: bool = False) -> StreamingResponse:
     """Runs one turn from raw WAV bytes.
 
     The response headers carry the emotion, so the device can move its face
@@ -414,6 +445,8 @@ async def run_turn(audio: bytes, voice: str, device: str,
         voice (str): Voice key; defaults to the service default.
         device (str): Device id, selects the child profile.
         probe (bool): Test question; its turn goes to the probe log.
+        follow_up (bool): True when the device heard this in the latch after an
+            answer, not after a button press. Night mode survives it.
 
     Returns:
         StreamingResponse: WAV audio of the spoken reply.
@@ -421,8 +454,10 @@ async def run_turn(audio: bytes, voice: str, device: str,
     Raises:
         HTTPException: If a stage before the first byte fails.
     """
-    # Somebody talked to it, so the night is over.
-    if night_state.is_on(device):
+    # A button press means the child is awake again. A follow-up from the latch
+    # is a continuation, so "Danke, gute Nacht" after the night light must not
+    # wake the room.
+    if not follow_up and night_state.is_on(device):
         night_state.set_on(device, False)
         await mqtt.night(device, False)
     if not audio:
@@ -482,6 +517,7 @@ async def run_turn(audio: bytes, voice: str, device: str,
                 return Response(status_code=204)
         t_llm = time.monotonic() - started
     except Exception as exc:  # noqa: BLE001
+        print(f"turn[{dev}]: failed: {type(exc).__name__}: {exc}", flush=True)
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     async def body():
@@ -493,11 +529,14 @@ async def run_turn(audio: bytes, voice: str, device: str,
         finally:
             text = spoken.text
             if text:
-                conv.add(dev, transcript, text)
                 turns.log(dev, transcript, text, probe=probe,
                           stt_s=round(t_stt, 2),
                           llm_s=round(t_llm - t_stt, 2))
                 if not probe:
+                    # A probe is a test question, not part of the child's
+                    # conversation. Keep it out of the session as well as out
+                    # of the memory log.
+                    conv.add(dev, transcript, text)
                     # Played messages are done; the rest waits for a turn that
                     # actually passes them on.
                     for item in playable:
@@ -537,6 +576,7 @@ async def turn_raw(
     voice: str = Query(default=""),
     device: str = Query(default=""),
     probe: int = Query(default=0),
+    followup: int = Query(default=0),
 ) -> StreamingResponse:
     """Runs one conversation turn from a raw WAV body.
 
@@ -548,12 +588,13 @@ async def turn_raw(
         voice (str): Voice key; defaults to the service default.
         device (str): Device id.
         probe (int): 1 keeps the turn out of the real conversation log.
+        followup (int): 1 when the turn started in the latch, not at the button.
 
     Returns:
         StreamingResponse: WAV audio of the spoken reply.
     """
     return await run_turn(await request.body(), voice, device,
-                          probe=bool(probe))
+                          probe=bool(probe), follow_up=bool(followup))
 
 
 def _read_pending() -> dict:
@@ -1004,13 +1045,16 @@ async def nightlight(device: str = Query(default=""),
         minutes (int): Duration, clamped to 1..120.
 
     Returns:
-        dict: ``{"ok": true, "minutes": ...}``.
+        dict: ``{"ok": true, "minutes": ..., "night": true}``.
     """
     dev = resolve_device(device)
-    span = max(1, min(120, minutes))
-    await mqtt.set_light(dev, ["warmweiss"], 0.15, span * 60)
-    print(f"nightlight[{dev}]: {span} min", flush=True)
-    return {"ok": True, "device": dev, "minutes": span}
+    # A night light is the sleep case: the face goes dark, the strip stays warm.
+    night_state.set_on(dev, True)
+    await mqtt.night(dev, True)
+    result = await mqtt.night_light(dev, minutes)
+    print(f"nightlight[{dev}]: {result}", flush=True)
+    return {"ok": True, "device": dev, "minutes": max(1, min(120, minutes)),
+            "night": True}
 
 
 @app.get("/turns")

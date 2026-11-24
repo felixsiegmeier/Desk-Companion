@@ -1,0 +1,5 @@
+edge-tts>=7.0
+numpy>=2.0
+scipy>=1.13
+pyworld>=0.3.4
+setuptools<81

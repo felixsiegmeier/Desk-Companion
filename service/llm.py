@@ -4,6 +4,7 @@ Talks to an OpenAI-compatible endpoint (OpenCode Zen by default). Prompts come
 from disk, so behaviour is editable without touching code or the device.
 """
 
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,12 @@ import httpx
 
 SERVICE_DIR = Path(__file__).parent
 PROMPT_FILE = SERVICE_DIR / "prompts" / "persona.md"
+
+# A transient DNS/connect failure should cost one retry, not the whole turn.
+# The connect timeout keeps two attempts below the device's 30 s header timeout.
+RETRIES = 2
+RETRY_DELAY_S = 0.5
+_RETRY_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout)
 
 FALLBACK_SYSTEM = (
     "Du bist Roboter, ein kleiner freundlicher Schreibtischroboter. Antworte in "
@@ -35,21 +42,69 @@ def _headers() -> dict:
 
 
 def _body(messages: list[dict], max_tokens: int, temperature: float) -> dict:
-    """Builds the request body with reasoning disabled."""
-    return {
-        "model": os.environ.get("LLM_MODEL", "deepseek-v4.1-flash"),
+    """Builds the request body with reasoning disabled.
+
+    ``variant`` is an OpenCode-specific hint, not a standard OpenAI field.
+    Sending it to a Claude or GPT destination makes the gateway reject the
+    request, so it is only included when ``LLM_VARIANT`` is set explicitly.
+
+    Args:
+        messages (list[dict]): Conversation messages.
+        max_tokens (int): Output cap.
+        temperature (float): Sampling temperature.
+
+    Returns:
+        dict: JSON body for the chat-completions endpoint.
+    """
+    body = {
+        "model": os.environ.get("LLM_MODEL", "qwen3.8-flash"),
         "messages": messages,
         "max_tokens": max_tokens,
         "temperature": temperature,
         "reasoning_effort": os.environ.get("LLM_REASONING", "none"),
-        "variant": os.environ.get("LLM_VARIANT", "high"),
     }
+    variant = os.environ.get("LLM_VARIANT", "").strip()
+    if variant:
+        body["variant"] = variant
+    return body
+
+
+def _timeout() -> httpx.Timeout:
+    """Returns the HTTP timeout, with a short connect phase for DNS failures."""
+    return httpx.Timeout(60.0, connect=8.0)
+
+
+async def _request(method: str, url: str, **kwargs) -> httpx.Response:
+    """Sends one request, retrying a transient connect/DNS failure once.
+
+    Args:
+        method (str): HTTP method.
+        url (str): Target URL.
+        **kwargs: Passed to ``httpx.AsyncClient.request``.
+
+    Returns:
+        httpx.Response: The response.
+
+    Raises:
+        httpx.ConnectError: If the connection still fails after the retry.
+        httpx.ConnectTimeout: If the connection still times out after the retry.
+    """
+    for attempt in range(RETRIES):
+        try:
+            async with httpx.AsyncClient(timeout=_timeout()) as client:
+                return await client.request(method, url, **kwargs)
+        except _RETRY_ERRORS as exc:
+            if attempt + 1 >= RETRIES:
+                raise
+            print(f"llm: connect failed, retrying: "
+                  f"{type(exc).__name__}: {exc}", flush=True)
+            await asyncio.sleep(RETRY_DELAY_S)
+    raise RuntimeError("unreachable")
 
 
 async def _post(body: dict) -> str:
     """Posts a chat request and returns the assistant content."""
-    async with httpx.AsyncClient(timeout=60.0) as client:
-        response = await client.post(endpoint(), headers=_headers(), json=body)
+    response = await _request("POST", endpoint(), headers=_headers(), json=body)
     if response.status_code != 200:
         raise RuntimeError(f"llm {response.status_code}: {response.text[:200]}")
     data = response.json()
@@ -118,41 +173,54 @@ async def stream_messages(
             body["tool_choice"] = "required"
 
     calls: dict[int, dict] = {}
-    async with httpx.AsyncClient(timeout=60.0) as client:
-        async with client.stream("POST", endpoint(), headers=_headers(),
-                                 json=body) as response:
-            if response.status_code != 200:
-                detail = (await response.aread()).decode("utf-8", "replace")
-                raise RuntimeError(f"llm {response.status_code}: {detail[:200]}")
-            async for line in response.aiter_lines():
-                if not line.startswith("data:"):
-                    continue
-                data = line[5:].strip()
-                if data == "[DONE]":
-                    break
-                if not data:
-                    continue
-                try:
-                    chunk = json.loads(data)
-                except json.JSONDecodeError:
-                    continue
-                choices = chunk.get("choices") or []
-                if not choices:
-                    continue
-                delta = choices[0].get("delta") or {}
-                for call in delta.get("tool_calls") or []:
-                    entry = calls.setdefault(
-                        call.get("index", 0),
-                        {"id": "", "name": "", "arguments": ""},
-                    )
-                    if call.get("id"):
-                        entry["id"] = call["id"]
-                    function = call.get("function") or {}
-                    entry["name"] += function.get("name") or ""
-                    entry["arguments"] += function.get("arguments") or ""
-                piece = delta.get("content") or ""
-                if piece:
-                    yield piece
+    yielded = False
+    for attempt in range(RETRIES):
+        calls = {}
+        try:
+            async with httpx.AsyncClient(timeout=_timeout()) as client:
+                async with client.stream("POST", endpoint(), headers=_headers(),
+                                         json=body) as response:
+                    if response.status_code != 200:
+                        detail = (await response.aread()).decode("utf-8", "replace")
+                        raise RuntimeError(
+                            f"llm {response.status_code}: {detail[:200]}")
+                    async for line in response.aiter_lines():
+                        if not line.startswith("data:"):
+                            continue
+                        data = line[5:].strip()
+                        if data == "[DONE]":
+                            break
+                        if not data:
+                            continue
+                        try:
+                            chunk = json.loads(data)
+                        except json.JSONDecodeError:
+                            continue
+                        choices = chunk.get("choices") or []
+                        if not choices:
+                            continue
+                        delta = choices[0].get("delta") or {}
+                        for call in delta.get("tool_calls") or []:
+                            entry = calls.setdefault(
+                                call.get("index", 0),
+                                {"id": "", "name": "", "arguments": ""},
+                            )
+                            if call.get("id"):
+                                entry["id"] = call["id"]
+                            function = call.get("function") or {}
+                            entry["name"] += function.get("name") or ""
+                            entry["arguments"] += function.get("arguments") or ""
+                        piece = delta.get("content") or ""
+                        if piece:
+                            yielded = True
+                            yield piece
+            break
+        except _RETRY_ERRORS as exc:
+            if yielded or attempt + 1 >= RETRIES:
+                raise
+            print(f"llm: connect failed, retrying: "
+                  f"{type(exc).__name__}: {exc}", flush=True)
+            await asyncio.sleep(RETRY_DELAY_S)
 
     if ledger is not None:
         ledger["calls"] = [calls[key] for key in sorted(calls) if calls[key]["name"]]

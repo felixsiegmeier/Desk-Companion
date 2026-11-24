@@ -98,10 +98,10 @@ TOOLS = [{
     "function": {
         "name": "night_mode",
         "description": (
-            "Schaltet den Nachtmodus ein oder aus. Im Nachtmodus ist die "
-            "LED-Leiste aus und das Gesicht nur noch dunkel zu sehen. Nur "
-            "benutzen, wenn das Kind gute Nacht sagt, schlafen geht oder "
-            "ausdruecklich den Nachtmodus will."
+            "Schaltet den Nachtmodus ein oder aus. Im Nachtmodus ist das "
+            "Gesicht nur noch dunkel zu sehen und die LED-Leiste aus - ausser "
+            "es brennt gerade ein Nachtlicht. Nur benutzen, wenn das Kind gute "
+            "Nacht sagt, schlafen geht oder ausdruecklich den Nachtmodus will."
         ),
         "parameters": {
             "type": "object",
@@ -119,9 +119,11 @@ TOOLS = [{
     "function": {
         "name": "night_light",
         "description": (
-            "Macht aus der LED-Leiste ein dimmes warmes Nachtlicht. Nur wenn "
-            "das Kind ein Nachtlicht oder eine Nachtlampe will, nicht bei "
-            "normalen Farbwuenschen."
+            "Macht aus der LED-Leiste ein dimmes Nachtlicht in der zuletzt "
+            "gewaehlten Farbe, ohne Farbe warmweiss, und schaltet den "
+            "Nachtmodus ein, damit das Gesicht dunkel wird. Nur wenn das Kind "
+            "ein Nachtlicht oder eine Nachtlampe will, nicht bei normalen "
+            "Farbwuenschen."
         ),
         "parameters": {
             "type": "object",
@@ -254,8 +256,9 @@ TOOLS = [{
     "function": {
         "name": "get_weather",
         "description": (
-            "Sagt das Wetter am Wohnort. Nur benutzen, wenn das Kind nach "
-            "Wetter, Regen, Schnee oder Temperatur draussen fragt."
+            "Sagt das Wetter am Wohnort, oder in einem genannten Ort in "
+            "Deutschland. Nur benutzen, wenn das Kind nach Wetter, Regen, "
+            "Schnee oder Temperatur draussen fragt."
         ),
         "parameters": {
             "type": "object",
@@ -264,6 +267,14 @@ TOOLS = [{
                     "type": "string",
                     "enum": ["heute", "morgen"],
                     "description": "Tag der Vorhersage",
+                },
+                "place": {
+                    "type": "string",
+                    "description": (
+                        "Ortsname in Deutschland, nur wenn das Kind nach einem "
+                        "anderen Ort fragt, zum Beispiel 'Berlin'. Leer lassen "
+                        "fuer den Wohnort."
+                    ),
                 },
             },
             "required": ["when"],
@@ -698,7 +709,8 @@ async def execute(call: dict, device: str) -> str:
         )
 
     if name == "get_weather":
-        return await weather.report(str(arguments.get("when", "heute")))
+        return await weather.report(str(arguments.get("when", "heute")),
+                                    str(arguments.get("place", "")))
 
     if name == "look_up":
         return await knowledge.look_up(str(arguments.get("topic", "")))
@@ -745,10 +757,9 @@ async def execute(call: dict, device: str) -> str:
         return "Nachtmodus an." if wanted else "Nachtmodus aus."
 
     if name == "night_light":
-        minutes = int(arguments.get("minutes", 15))
-        span = max(1, min(120, minutes))
-        await mqtt.set_light(device, ["warmweiss"], 0.15, span * 60)
-        return f"Nachtlicht an, {span} Minuten."
+        night.set_on(device, True)
+        await mqtt.night(device, True)
+        return await mqtt.night_light(device, int(arguments.get("minutes", 15)))
 
     if name == "set_volume":
         louder = str(arguments.get("direction", "leiser")) == "lauter"

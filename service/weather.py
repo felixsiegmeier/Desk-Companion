@@ -1,14 +1,18 @@
-"""Weather for the place the robot lives.
+"""Weather for the place the robot lives, or for any place in Germany.
 
 Open-Meteo needs no key and no account, which is why it is the provider: the
-device should not depend on a signup that can expire.
+device should not depend on a signup that can expire. The same service also
+geocodes place names, so "Berlin" works without a local list of cities.
 """
 
 import httpx
 
-LATITUDE = 53.75135
-LONGITUDE = 12.49249
-PLACE = "Gross Wokern"
+PLACE = "Beispielstadt"
+LATITUDE = 53.68624
+LONGITUDE = 12.43627
+
+GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
+_places: dict[str, tuple[float, float, str] | None] = {}
 
 # WMO weather codes, the ones a German autumn actually produces.
 WMO = {
@@ -43,11 +47,44 @@ WMO = {
 }
 
 
-async def report(when: str = "heute") -> str:
+async def locate(name: str) -> tuple[float, float, str] | None:
+    """Finds a place in Germany by name.
+
+    Args:
+        name (str): The place as the child says it, for example "Berlin".
+
+    Returns:
+        tuple[float, float, str] | None: Latitude, longitude and the name to
+        speak, or None if nothing in Germany matches.
+
+    Raises:
+        RuntimeError: If the geocoding service answers with an error.
+    """
+    key = name.strip().lower()
+    if key in _places:
+        return _places[key]
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.get(GEOCODE_URL, params={
+            "name": name.strip(), "count": 5, "language": "de",
+            "country": "DE",
+        })
+    if response.status_code != 200:
+        raise RuntimeError(f"geocoding {response.status_code}")
+    results = response.json().get("results") or []
+    found = None
+    if results:
+        top = results[0]
+        found = (top["latitude"], top["longitude"], top["name"])
+    _places[key] = found
+    return found
+
+
+async def report(when: str = "heute", place: str = "") -> str:
     """Fetches the forecast and returns one speakable German sentence.
 
     Args:
         when (str): ``heute`` or ``morgen``.
+        place (str): A place in Germany; empty means the home place.
 
     Returns:
         str: What the child should hear.
@@ -55,12 +92,19 @@ async def report(when: str = "heute") -> str:
     Raises:
         RuntimeError: If the service answers with an error.
     """
+    latitude, longitude, name = LATITUDE, LONGITUDE, PLACE
+    if place.strip():
+        found = await locate(place)
+        if found is None:
+            return f"Den Ort {place.strip()} finde ich in Deutschland nicht."
+        latitude, longitude, name = found
+
     async with httpx.AsyncClient(timeout=10.0) as client:
         response = await client.get(
             "https://api.open-meteo.com/v1/forecast",
             params={
-                "latitude": LATITUDE,
-                "longitude": LONGITUDE,
+                "latitude": latitude,
+                "longitude": longitude,
                 "current": "temperature_2m,weather_code",
                 "daily": "temperature_2m_max,temperature_2m_min,"
                          "weather_code,precipitation_probability_max",
@@ -80,7 +124,7 @@ async def report(when: str = "heute") -> str:
     rain = daily["precipitation_probability_max"][index]
     sky = WMO.get(code, "wechselhaft")
 
-    parts = [f"{'Morgen' if index else 'Heute'} in {PLACE}: {sky}, "
+    parts = [f"{'Morgen' if index else 'Heute'} in {name}: {sky}, "
              f"zwischen {round(low)} und {round(high)} Grad."]
     if not index:
         now = data["current"]

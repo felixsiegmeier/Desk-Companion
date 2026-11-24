@@ -3,7 +3,10 @@
 Not the same as :mod:`paused`. Pause blocks input because a parent wants quiet;
 night keeps everything available and dims what is visible, because the child is
 going to sleep. The first interaction - a button press, which starts a turn -
-ends it, and the service clears the flag when that turn arrives.
+ends it, and the service clears the flag when that turn arrives. A follow-up
+heard in the latch is not a fresh interaction and leaves the mode alone, so
+"Danke, gute Nacht" after the night light does not wake the room. A night light
+is an active colour and stays visible even while the mode is on.
 
 State lives on disk and is published at connect, so a restart at 3 a.m. does not
 light the room.

@@ -319,7 +319,8 @@ document.getElementById('nightlight').onclick = async () => {
   const res = await fetch(`/nightlight?device=${device}&minutes=15`,
                           { method: 'POST' });
   const data = await res.json();
-  toast('Nachtlicht ' + data.minutes + ' Minuten');
+  setNight(data.night);
+  toast('Nachtlicht ' + data.minutes + ' Minuten, Schlafmodus');
 };
 
 document.getElementById('apply').onclick = async () => {

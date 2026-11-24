@@ -17,3 +17,10 @@ service/style/
 # enclosure: local virtualenv and Python caches
 .venv/
 __pycache__/
+
+# singing prototype: local virtualenv and generated audio
+prototypes/singing/.venv/
+prototypes/singing/out/
+
+# faces prototype: generated previews
+prototypes/faces/out/
