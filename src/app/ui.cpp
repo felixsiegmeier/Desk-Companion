@@ -4,6 +4,7 @@
 #include <math.h>
 #include <strings.h>
 
+#include "face.h"
 #include "lcd.h"
 #include "pins.h"
 
@@ -11,52 +12,8 @@ namespace ui {
 namespace {
 
 constexpr int32_t kCenter = 120;
-constexpr int32_t kEyeLeft = 86;
-constexpr int32_t kEyeRight = 154;
-constexpr int32_t kEyeY = 96;
-constexpr int32_t kEyeRx = 30;
-constexpr int32_t kEyeRy = 34;
-constexpr int32_t kPupilR = 13;
-constexpr int32_t kBrowY = 48;
-constexpr int32_t kBrowHalf = 22;
-constexpr int32_t kMouthY = 172;
-constexpr int32_t kMouthHalf = 38;
 
 constexpr float kTwoPi = 6.28318530718f;
-constexpr float kBlendSeconds = 0.09f;
-
-/** One expression as a set of drawable parameters. */
-struct FaceParams {
-  float eyeOpen;     // 1.0 normal, >1 wide, <1 squint
-  float pupilX;      // pupil offset in px
-  float pupilY;
-  float browRaise;   // px, negative moves the brows down
-  float browTilt;    // px, positive raises the outer brow ends
-  float mouthCurve;  // -1 frown, 0 flat, +1 smile
-  float mouthOpen;   // 0 closed, 1 wide open
-};
-
-// The target per state. calm is the default the face returns to.
-constexpr FaceParams kCalm = {1.00f, 0.0f, 0.0f, 0.0f, 0.0f, 0.18f, 0.0f};
-constexpr FaceParams kAttentive = {1.08f, 0.0f, -1.0f, 4.0f, 3.0f, 0.10f, 0.0f};
-constexpr FaceParams kWaiting = {0.92f, 0.0f, 1.0f, -1.0f, 0.0f, 0.08f, 0.0f};
-constexpr FaceParams kPondering = {0.68f, 8.0f, -6.0f, 3.0f, 11.0f, -0.10f, 0.04f};
-constexpr FaceParams kTalking = {0.90f, 0.0f, 0.0f, 2.0f, 2.0f, 0.45f, 0.18f};
-constexpr FaceParams kSorry = {0.78f, 0.0f, 3.0f, -5.0f, -8.0f, -0.75f, 0.0f};
-// Switched off from the phone: asleep, not broken.
-constexpr FaceParams kAsleep = {0.06f, 0.0f, 2.0f, -2.0f, 0.0f, 0.05f, 0.0f};
-
-// One expression per emotion, in the order of ui::Emotion. Taken from the face
-// experiments: they read well at 240 px without eyebrows drawn twice.
-constexpr FaceParams kMoods[] = {
-    /* neutral      */ {1.00f, 0.0f, 0.0f, 0.0f, 0.0f, 0.15f, 0.0f},
-    /* freude       */ {0.72f, 0.0f, -1.0f, 6.0f, 5.0f, 0.95f, 0.0f},
-    /* neugierig    */ {1.00f, 5.0f, -4.0f, 2.0f, 11.0f, 0.30f, 0.10f},
-    /* ueberrascht  */ {1.14f, 0.0f, 0.0f, 9.0f, 0.0f, 0.05f, 0.70f},
-    /* nachdenklich */ {0.68f, 8.0f, -7.0f, 3.0f, 12.0f, -0.10f, 0.05f},
-    /* traurig      */ {0.80f, 0.0f, 3.0f, -3.0f, -10.0f, -0.85f, 0.0f},
-    /* frech        */ {0.80f, -3.0f, 0.0f, 4.0f, -4.0f, 0.65f, 0.05f},
-};
 
 constexpr uint32_t kMoodHoldMs = 4000;
 
@@ -66,6 +23,8 @@ const char* const kEmotionNames[] = {"neutral", "freude", "neugierig",
 
 Lcd lcd;
 lgfx::LGFX_Sprite canvas(&lcd);
+face::Life gLife;
+face::View gView;
 Adafruit_NeoPixel strip(pins::kLedCount, pins::kLedStick,
                         NEO_GRB + NEO_KHZ800);
 
@@ -76,10 +35,9 @@ float gProgress = 1.0f;
 float gLevel = 0.0f;
 float gStripLevel = 0.0f;
 float gMouth = 0.0f;
-FaceParams gFaceParams = kCalm;
-uint16_t gInk = 0;
-uint16_t gPupil = 0;
+face::Params gFaceParams = face::kCalm;
 bool gOverrideOn = false;
+bool gOverrideReveal = false;
 uint8_t gOverrideCount = 1;
 uint8_t gOverrideRgb[9] = {};
 float gOverrideLevel = 1.0f;
@@ -90,8 +48,6 @@ uint8_t gReminderBadge = 0;
 uint32_t gTimerEnd = 0;
 uint32_t gTimerTotal = 0;
 
-uint32_t gBlinkStart = 0;
-uint32_t gNextBlink = 0;
 uint32_t gLastDraw = 0;
 uint32_t gLastFrame = 0;
 bool gNight = false;
@@ -101,96 +57,31 @@ float clampUnit(float value) {
 }
 
 /** Returns the face target for the current state and mood. */
-const FaceParams& targetFor(State state, uint32_t now) {
+const face::Params& targetFor(State state, uint32_t now) {
   const bool moody =
       state == State::kSpeaking ||
       (state == State::kIdle && now - gEmotionSince < kMoodHoldMs);
   if (moody) {
-    return kMoods[static_cast<uint8_t>(gEmotion)];
+    return face::kMoods[static_cast<uint8_t>(gEmotion)];
   }
   switch (state) {
     case State::kListening:
-      return kAttentive;
+      return face::kAttentive;
     case State::kLatch:
-      return kWaiting;
+      return face::kWaiting;
     case State::kThinking:
-      return kPondering;
+      return face::kPondering;
     case State::kSpeaking:
-      return kTalking;
+      return face::kTalking;
     case State::kPaused:
-      return kAsleep;
+      return face::kAsleep;
     case State::kError:
-      return kSorry;
+      return face::kSorry;
     case State::kIdle:
     default:
       // Night: the same sleeping face as pause, only dimmer. The device still
       // works, it just stops being a lamp.
-      return gNight ? kAsleep : kCalm;
-  }
-}
-
-/** Blink envelope, 1.0 open and 0.0 closed. */
-float blinkOpen(uint32_t now) {
-  if (gBlinkStart == 0) {
-    if (static_cast<int32_t>(now - gNextBlink) >= 0) {
-      gBlinkStart = now;
-    }
-    return 1.0f;
-  }
-  const float phase = (now - gBlinkStart) / 150.0f;
-  if (phase >= 1.0f) {
-    gBlinkStart = 0;
-    gNextBlink = now + 2200 + static_cast<uint32_t>(random(0, 2600));
-    return 1.0f;
-  }
-  return fabsf(1.0f - 2.0f * phase);
-}
-
-void drawEye(int32_t cx, int32_t cy, float open, int32_t pupilX,
-             int32_t pupilY) {
-  const int32_t ry = static_cast<int32_t>(kEyeRy * open);
-  if (ry < 3) {
-    // Fully closed: a soft lid line instead of a degenerate ellipse.
-    canvas.fillRect(cx - kEyeRx, cy - 1, kEyeRx * 2, 3, gInk);
-    return;
-  }
-  canvas.fillEllipse(cx, cy, kEyeRx, ry, gInk);
-  if (open >= 0.5f) {
-    const int32_t limit = ry - kPupilR + 2;
-    const int32_t y = pupilY > limit ? limit : (pupilY < -limit ? -limit : pupilY);
-    canvas.fillCircle(cx + pupilX, cy + y, kPupilR, gPupil);
-  }
-}
-
-/** Draws a thick line as a row of filled circles. */
-void thickLine(int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t width,
-               uint16_t color) {
-  constexpr int32_t kSteps = 18;
-  for (int32_t i = 0; i <= kSteps; ++i) {
-    const int32_t x = x0 + (x1 - x0) * i / kSteps;
-    const int32_t y = y0 + (y1 - y0) * i / kSteps;
-    canvas.fillCircle(x, y, width / 2, color);
-  }
-}
-
-void drawMouth(int32_t cy, float curve, float open) {
-  if (open > 0.15f) {
-    const int32_t ry = static_cast<int32_t>(4 + 16 * open);
-    canvas.fillEllipse(kCenter, cy + static_cast<int32_t>(curve * 10.0f), 20, ry,
-                       gInk);
-    return;
-  }
-  // Quadratic bezier: a flat control point gives a line, an offset gives a
-  // curve. This is what makes a smile without any sprite work.
-  const int32_t controlY = cy + static_cast<int32_t>(curve * 58.0f);
-  constexpr int32_t kSteps = 36;
-  for (int32_t i = 0; i <= kSteps; ++i) {
-    const float t = static_cast<float>(i) / kSteps;
-    const float u = 1.0f - t;
-    const float x = u * u * (kCenter - kMouthHalf) + 2 * u * t * kCenter +
-                    t * t * (kCenter + kMouthHalf);
-    const float y = u * u * cy + 2 * u * t * controlY + t * t * cy;
-    canvas.fillCircle(static_cast<int32_t>(x), static_cast<int32_t>(y), 4, gInk);
+      return gNight ? face::kAsleep : face::kCalm;
   }
 }
 
@@ -222,39 +113,49 @@ void drawLatchRing() {
   }
 }
 
-/** Sets the ink colour for this state, with a slow breath while idle. */
+/**
+ * Sets the white of the eye for this state, with a slow breath while idle.
+ *
+ * The iris stays green in every state; the white is what carries the state.
+ * Listening is mint on purpose: at a glance the face must say "I hear you".
+ */
 void updateInk(uint32_t now) {
+  face::View& v = gView;
+  v.lum = 1.0f;
   switch (gState) {
     case State::kIdle: {
       const float breathe = 0.5f + 0.5f * sinf(now / 1400.0f);
       if (gNight) {
-        gInk = canvas.color565(24 + 26 * breathe, 32 + 30 * breathe,
-                               44 + 34 * breathe);
+        v.r = 24 + 26 * breathe;
+        v.g = 32 + 30 * breathe;
+        v.b = 44 + 34 * breathe;
+        v.lum = 0.22f;
       } else {
-        gInk = canvas.color565(70 + 100 * breathe, 100 + 100 * breathe,
-                               130 + 90 * breathe);
+        v.r = 168 + 56 * breathe;
+        v.g = 184 + 52 * breathe;
+        v.b = 202 + 46 * breathe;
       }
       break;
     }
     case State::kListening:
-      // Clearly mint, not white: at a glance the face must say "I hear you".
-      gInk = canvas.color565(70, 250, 195);
+      v.r = 96; v.g = 252; v.b = 204;
       break;
     case State::kThinking:
-      gInk = canvas.color565(240, 228, 200);
+      v.r = 250; v.g = 232; v.b = 192;
       break;
     case State::kLatch:
-      gInk = canvas.color565(195, 235, 220);
+      v.r = 196; v.g = 238; v.b = 222;
       break;
     case State::kPaused:
-      gInk = canvas.color565(55, 65, 82);
+      v.r = 55; v.g = 65; v.b = 82;
+      v.lum = 0.22f;
       break;
     case State::kError:
-      gInk = canvas.color565(240, 185, 185);
+      v.r = 255; v.g = 196; v.b = 196;
       break;
     case State::kSpeaking:
     default:
-      gInk = canvas.color565(215, 235, 255);
+      v.r = 228; v.g = 240; v.b = 255;
       break;
   }
 }
@@ -263,15 +164,8 @@ void drawFace(uint32_t now) {
   const float dt = (now - gLastFrame) / 1000.0f;
   gLastFrame = now;
 
-  const FaceParams& target = targetFor(gState, now);
-  const float k = 1.0f - expf(-dt / kBlendSeconds);
-  gFaceParams.eyeOpen += (target.eyeOpen - gFaceParams.eyeOpen) * k;
-  gFaceParams.pupilX += (target.pupilX - gFaceParams.pupilX) * k;
-  gFaceParams.pupilY += (target.pupilY - gFaceParams.pupilY) * k;
-  gFaceParams.browRaise += (target.browRaise - gFaceParams.browRaise) * k;
-  gFaceParams.browTilt += (target.browTilt - gFaceParams.browTilt) * k;
-  gFaceParams.mouthCurve += (target.mouthCurve - gFaceParams.mouthCurve) * k;
-  gFaceParams.mouthOpen += (target.mouthOpen - gFaceParams.mouthOpen) * k;
+  const face::Params& target = targetFor(gState, now);
+  face::blend(gFaceParams, target, dt);
 
   // The mouth follows playback only. In listening the microphone level still
   // moves the strip, but Roboter must not look as if he were talking.
@@ -281,35 +175,25 @@ void drawFace(uint32_t now) {
                            : target.mouthOpen;
   gMouth += (wanted - gMouth) * (1.0f - expf(-dt / 0.035f));
 
-  const float blink = blinkOpen(now);
-  const float gazeX = sinf(now / 2400.0f) * 2.5f;
-  const float gazeY = cosf(now / 3100.0f) * 1.5f;
-  const int32_t bob =
-      gState == State::kSpeaking
-          ? static_cast<int32_t>(sinf(now / 160.0f) * 1.5f)
-          : 0;
+  // The eye only wanders while nothing is going on. Listening, thinking and
+  // every mood keep the look they were given.
+  const bool glances = gState == State::kIdle && !gNight &&
+                       now - gEmotionSince >= kMoodHoldMs;
+  gLife.gaze(now, dt, glances, gView.gazeX, gView.gazeY);
+  gView.blink = gLife.blink(now);
+  gView.bob = speaking ? static_cast<int32_t>(sinf(now / 160.0f) * 1.5f) : 0;
+  gView.mouth = gMouth;
 
   updateInk(now);
+
+  // While listening the pupil opens with the voice: the eye "takes it in".
+  face::Params shown = gFaceParams;
+  if (gState == State::kListening) {
+    shown.pupilScale += 0.14f * gStripLevel;
+  }
+
   canvas.fillScreen(TFT_BLACK);
-
-  const int32_t eyeY = kEyeY + bob;
-  const int32_t pupilX = static_cast<int32_t>(gFaceParams.pupilX + gazeX);
-  const int32_t pupilY = static_cast<int32_t>(gFaceParams.pupilY + gazeY);
-  const float open = gFaceParams.eyeOpen * blink;
-  drawEye(kEyeLeft, eyeY, open, pupilX, pupilY);
-  drawEye(kEyeRight, eyeY, open, pupilX, pupilY);
-
-  const int32_t leftY = kBrowY + bob -
-                        static_cast<int32_t>(gFaceParams.browRaise +
-                                             gFaceParams.browTilt);
-  const int32_t rightY = kBrowY + bob -
-                         static_cast<int32_t>(gFaceParams.browRaise -
-                                              gFaceParams.browTilt);
-  thickLine(kEyeLeft - kBrowHalf, leftY, kEyeLeft + kBrowHalf, leftY, 5, gInk);
-  thickLine(kEyeRight - kBrowHalf, rightY, kEyeRight + kBrowHalf, rightY, 5,
-            gInk);
-
-  drawMouth(kMouthY + bob, gFaceParams.mouthCurve, gMouth);
+  face::draw(canvas, shown, gView);
 
   if (gState == State::kLatch) {
     drawLatchRing();
@@ -346,13 +230,6 @@ void drawStick(uint32_t now) {
   constexpr float kHalf = (kN - 1) * 0.5f;
   strip.clear();
 
-  if (gNight) {
-    // Nothing at all. A strip that keeps breathing in a dark room is the whole
-    // problem the mode exists for.
-    strip.show();
-    return;
-  }
-
   // The raw level jumps every 30 ms chunk; driving eight LEDs straight from it
   // reads as flicker. A short low-pass keeps the movement and loses the jitter.
   static uint32_t lastStick = 0;
@@ -365,9 +242,15 @@ void drawStick(uint32_t now) {
   if (gOverrideOn) {
     if (static_cast<int32_t>(now - gOverrideUntil) >= 0) {
       gOverrideOn = false;
-    } else {
+      gOverrideReveal = false;
+    } else if (gNight || gState == State::kIdle ||
+               (gOverrideReveal && gState == State::kSpeaking)) {
       // A very slow breath keeps it from looking like a stuck pixel. The range
-      // is narrow now: colour requests should read at full strength.
+      // is narrow now: colour requests should read at full strength. The
+      // override replaces the idle glow, not the state: listening, thinking
+      // and latch still need to be readable, and a colour set while speaking
+      // is shown just long enough to prove it arrived. In night mode the
+      // override is the night light itself, so it stays on through every state.
       const float breathe = 0.96f + 0.04f * sinf(now / 1800.0f * kTwoPi);
       for (uint16_t i = 0; i < kN; ++i) {
         const uint8_t segment = static_cast<uint8_t>(i * gOverrideCount / kN);
@@ -378,6 +261,14 @@ void drawStick(uint32_t now) {
       strip.show();
       return;
     }
+  }
+
+  if (gNight) {
+    // Nothing at all. A strip that keeps breathing in a dark room is the whole
+    // problem the mode exists for. An active override above is the exception:
+    // that is the night light the child asked for.
+    strip.show();
+    return;
   }
 
   switch (gState) {
@@ -473,9 +364,6 @@ bool begin() {
     return false;
   }
 
-  gInk = canvas.color565(190, 225, 255);
-  gPupil = canvas.color565(8, 12, 30);
-
   strip.begin();
   strip.setBrightness(48);
 
@@ -488,7 +376,7 @@ bool begin() {
   delay(700);
 
   const uint32_t now = millis();
-  gNextBlink = now + 2000;
+  gLife.begin(now);
   gLastFrame = now;
   gEmotionSince = now - kMoodHoldMs;  // start calm, no mood from the last boot
   return true;
@@ -498,6 +386,11 @@ void setNight(bool on) { gNight = on; }
 
 void setState(State state) {
   gState = state;
+  if (state != State::kSpeaking) {
+    // The reveal belongs to the answer that confirmed the colour. The next
+    // listening, latch or idle must show its own animation again.
+    gOverrideReveal = false;
+  }
   if (state == State::kLatch) {
     gProgress = 1.0f;
   }
@@ -545,6 +438,10 @@ void setTimer(uint16_t secondsLeft, uint16_t totalSeconds) {
 void setLightOverride(const uint8_t* rgb, uint8_t count, float level,
                       uint32_t ms) {
   gOverrideOn = true;
+  // Set while speaking: show it for the rest of that answer, so the child sees
+  // the colour arrive. Set anywhere else: the state keeps its animation and
+  // the colour takes over in idle.
+  gOverrideReveal = gState == State::kSpeaking;
   gOverrideCount = count < 1 ? 1 : (count > 3 ? 3 : count);
   for (uint8_t i = 0; i < 9; ++i) {
     gOverrideRgb[i] = rgb[i];

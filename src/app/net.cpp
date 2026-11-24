@@ -290,7 +290,8 @@ bool wifiConnected() { return WiFi.status() == WL_CONNECTED; }
 
 void maintain(uint32_t now) { connectWifi(now); }
 
-bool startTurn(const int16_t* pcm, size_t count, uint32_t rate) {
+bool startTurn(const int16_t* pcm, size_t count, uint32_t rate,
+               bool followUp) {
   gAborted = false;
   if (!wifiConnected()) {
     const uint32_t deadline = millis() + kWaitWifiMs;
@@ -306,6 +307,9 @@ bool startTurn(const int16_t* pcm, size_t count, uint32_t rate) {
   }
   endTurn();
 
+  if (followUp) {
+    Serial.println("http: follow-up turn");
+  }
   if (!gClient.connect(kServerHost, kServerPort, kConnectTimeoutMs)) {
     Serial.println("http: connect failed");
     return false;
@@ -317,10 +321,11 @@ bool startTurn(const int16_t* pcm, size_t count, uint32_t rate) {
   char header[256];
   const int headerLen = snprintf(
       header, sizeof(header),
-      "POST /turn_raw?device=%s HTTP/1.1\r\nHost: %s:%u\r\n"
+      "POST /turn_raw?device=%s%s HTTP/1.1\r\nHost: %s:%u\r\n"
       "Content-Type: audio/wav\r\nContent-Length: %u\r\n"
       "Connection: close\r\n\r\n",
-      kDeviceId, kServerHost, kServerPort, static_cast<unsigned>(total));
+      kDeviceId, followUp ? "&followup=1" : "", kServerHost, kServerPort,
+      static_cast<unsigned>(total));
   gClient.write(reinterpret_cast<const uint8_t*>(header), headerLen);
 
   uint8_t wav[44];

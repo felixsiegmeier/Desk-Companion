@@ -64,6 +64,9 @@ uint32_t gRawChangeMs = 0;
 bool gPressEvent = false;
 bool gBackToPaused = false;
 bool gNightEnded = false;
+// True when this turn started from the latch or an announcement, not from a
+// fresh button press. The service keeps night mode on for such a turn.
+bool gFollowUp = false;
 
 const char* stateName(State state) {
   switch (state) {
@@ -141,6 +144,7 @@ void handlePress(uint32_t now) {
   gPressEvent = false;
   // Any interaction ends the night: the child is awake again.
   gNightEnded = true;
+  gFollowUp = false;
 
   if (gState == State::kPaused) {
     // Switched off: answer with the stored sentence, never open the mic.
@@ -301,6 +305,7 @@ void tick() {
         }
         startCapture(350, true);  // strict after an announcement too
         gLatchStart = now;
+        gFollowUp = true;
         ui::setState(ui::State::kLatch);
         ui::setProgress(1.0f);
         enter(State::kLatch, now);
@@ -340,7 +345,7 @@ void tick() {
     case State::kThinking:
       if (now - gStateSince >= kThinkingMs) {
         if (net::startTurn(audio_in::samples(), audio_in::sampleCount(),
-                           audio_in::kSampleRate)) {
+                           audio_in::kSampleRate, gFollowUp)) {
           audio_out::streamBegin(net::replyRate());
           // The service sends the mood in the response header, so the face
           // moves while the first sentence is still being synthesised.
@@ -388,6 +393,7 @@ void tick() {
         // The amplifier is muted before this point, so 350 ms is enough.
         startCapture(350, true);  // strict: do not hear the room
         gLatchStart = now;
+        gFollowUp = true;
         ui::setState(ui::State::kLatch);
         ui::setProgress(1.0f);
         enter(State::kLatch, now);

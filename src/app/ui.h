@@ -52,18 +52,25 @@ bool begin();
 /** Switches the displayed state. */
 void setState(State state);
 
-/** Dims the face and turns the strip off without changing what the device does. */
+/**
+ * Dims the face and blanks the strip without changing what the device does.
+ *
+ * An active colour override stays visible: that is how a night light survives
+ * night mode. Without one, the strip is dark.
+ */
 void setNight(bool on);
 
 /** Sets the latch countdown, 1.0 at the start and 0.0 when it expires. */
 void setProgress(float progress);
 
 /**
- * Overrides the LED strip with one colour or a few, evenly spread.
+ * Sets a colour for one or a few LEDs, evenly spread.
  *
- * The strip ignores the state until the time is up, then falls back to whatever
- * the device is doing. One colour fills all LEDs, two split the row in half,
- * three in thirds.
+ * The colour replaces the idle glow. Listening, thinking, latch and error keep
+ * their own animation. Set while speaking, it is shown for the rest of that
+ * answer so the child sees the change; after that the state wins again. In
+ * night mode it stays visible as the night light. One colour fills all LEDs,
+ * two split the row in half, three in thirds.
  *
  * @param rgb     Two bytes per colour, up to three colours, r,g,b,r,g,b,...
  * @param count   Number of colours, 1..3.

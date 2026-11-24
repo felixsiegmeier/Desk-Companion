@@ -23,9 +23,10 @@ void maintain(uint32_t now);
  * @param pcm       Recorded mono samples.
  * @param count     Number of samples.
  * @param rate      Sample rate of the recording.
+ * @param followUp  True when the turn started in the latch, not at the button.
  * @return true when the server answered with audio.
  */
-bool startTurn(const int16_t* pcm, size_t count, uint32_t rate);
+bool startTurn(const int16_t* pcm, size_t count, uint32_t rate, bool followUp);
 
 /**
  * Fetches a stored spoken message and prepares it for playback.
