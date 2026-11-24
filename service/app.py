@@ -472,7 +472,8 @@ async def run_turn(audio: bytes, voice: str, device: str,
     # The device sends 16 kHz mono 16-bit PCM behind a 44-byte header. Printing
     # the length catches a capture that ran long or lost its beginning.
     seconds = max(len(audio) - 44, 0) / 32000.0
-    print(f"turn: {len(audio)} bytes, {seconds:.2f} s of audio", flush=True)
+    print(f"turn[{dev}]: start {len(audio)} bytes, {seconds:.2f} s of audio, "
+          f"followup={int(follow_up)}, probe={int(probe)}", flush=True)
 
     playable: list[dict] = []
     try:
@@ -527,12 +528,21 @@ async def run_turn(audio: bytes, voice: str, device: str,
 
     async def body():
         """Streams the WAV header, the answer, and records the turn."""
+        sent = 0
         try:
             yield wav_header()
+            sent += 44
             async for block in spoken.pcm():
+                sent += len(block)
                 yield block
         finally:
             text = spoken.text
+            # Exactly one outcome line per turn, whatever happened: a turn that
+            # produced no text used to leave no trace at all.
+            outcome = "ok" if text and sent > 44 else "empty"
+            print(f"turn[{dev}]: {outcome} stt={t_stt:.2f}s "
+                  f"first={t_llm - t_stt:.2f}s audio_out={sent} B | "
+                  f"{transcript!r} -> {text!r}", flush=True)
             if text:
                 turns.log(dev, transcript, text, probe=probe,
                           stt_s=round(t_stt, 2),
@@ -548,9 +558,6 @@ async def run_turn(audio: bytes, voice: str, device: str,
                         notices.drop(item.get("ident", ""))
                     notices.deliver(dev, text)
                     await mqtt.notice(dev, notices.count(dev))
-                print(f"turn[{dev}]: stt={t_stt:.2f}s "
-                      f"first={t_llm - t_stt:.2f}s | "
-                      f"{transcript!r} -> {text!r}", flush=True)
 
     return StreamingResponse(body(), media_type="audio/wav",
                              headers={"X-Emotion": emotion})
