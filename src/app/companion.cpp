@@ -19,6 +19,8 @@ namespace {
 constexpr uint32_t kLatchMs = 4000;
 // Silence after playback before the mic opens; the amplifier and room ring.
 constexpr uint32_t kTailMs = 300;
+// Longest wait for the speaker's ring to settle before the latch starts anyway.
+constexpr uint32_t kTailWaitMs = 2200;
 // Assume the amplifier is still settling; the VAD stays blind for this long.
 constexpr uint32_t kLatchGuardMs = 350;
 // Placeholder for the network round trip until the HTTP client exists.
@@ -58,6 +60,8 @@ State gState = State::kIdle;
 uint32_t gStateSince = 0;
 uint32_t gLatchStart = 0;
 uint32_t gPlaybackDone = 0;
+// The mic already listens during the speaker's ring-down, after the reply.
+bool gTailCapture = false;
 bool gCaptureRunning = false;
 
 bool gRawPressed = false;
@@ -96,6 +100,7 @@ void enter(State state, uint32_t now) {
   gState = state;
   gStateSince = now;
   gPlaybackDone = 0;
+  gTailCapture = false;
   Serial.printf("state: %s\n", stateName(state));
 }
 
@@ -113,11 +118,13 @@ void stopCapture() {
  * leaves one line in the server log: "none" (nobody answered) or "follow-up".
  */
 void reportLatch(const char* result) {
-  char query[200];
+  char query[240];
   snprintf(query, sizeof(query),
-           "device=%s&result=%s&baseline=%.0f&wake=%.0f&peak=%.0f&last=%.0f",
+           "device=%s&result=%s&baseline=%.0f&wake=%.0f&peak=%.0f&last=%.0f"
+           "&loudest=%.0f&settled=%lu",
            kDeviceId, result, audio_in::baseline(), audio_in::wakeLevel(),
-           audio_in::peakLevel(), audio_in::lastRms());
+           audio_in::peakLevel(), audio_in::lastRms(), audio_in::loudestLevel(),
+           static_cast<unsigned long>(audio_in::settledMs()));
   net::sendEvent(query);
 }
 
@@ -425,16 +432,31 @@ void tick() {
           gPlaybackDone = now;
         }
       } else if (now - gPlaybackDone >= kTailMs) {
-        // One second was too patient: a child answering straight away spoke
-        // into the guard at 700-800 rms and was only heard two seconds later.
-        // The amplifier is muted before this point, so 350 ms is enough.
-        startCapture(350, true);  // strict: do not hear the room
-        gLatchStart = now;
-        gFollowUp = true;
-        ui::setState(ui::State::kLatch);
-        ui::setProgress(1.0f);
-        enter(State::kLatch, now);
-        Serial.printf("latch: floor %.0f\n", audio_in::noiseFloor());
+        // The amplifier has stopped but the speaker still rings for up to 1.4 s.
+        // The microphone listens from here, so a child answering straight away
+        // is heard, but the display keeps the answer's face until the ring has
+        // settled. Only then does the 4 s latch begin, so the device never shows
+        // "listening" while the ring is still blocking it.
+        if (!gTailCapture) {
+          startCapture(350, true);  // strict: do not hear the room
+          gTailCapture = true;
+        }
+        audio_in::poll();
+        if (audio_in::triggered()) {
+          gTailCapture = false;
+          gFollowUp = true;
+          ui::setState(ui::State::kListening);
+          enter(State::kListening, now);
+        } else if (audio_in::settled() ||
+                   now - gPlaybackDone >= kTailMs + kTailWaitMs) {
+          gTailCapture = false;
+          gLatchStart = now;
+          gFollowUp = true;
+          ui::setState(ui::State::kLatch);
+          ui::setProgress(1.0f);
+          enter(State::kLatch, now);
+          Serial.printf("latch: floor %.0f\n", audio_in::noiseFloor());
+        }
       }
       break;
 

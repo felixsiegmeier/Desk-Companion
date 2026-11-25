@@ -59,6 +59,9 @@ std::vector<Scenario> scenarios(uint32_t followGuard) {
       {"follow-up, slow tail",      followGuard, true, 100, 0.55, 1250, 1.00, -1.0f, 0, 0, 0, 0},
       // Measured on the device: the reply's tail is rms 850 at 0.25 s, 610 at
       // 1.0 s, 250 at 1.3 s, 140 at 2.0 s. The child answers during that tail.
+      // The device log of 2026-11-25: ring 1668 at the start, quiet after 1.4 s.
+      {"latch, child at 0.3 s, ring 1600", followGuard, true, 25, 0.5, 1600, 0.5f, 0.3f, 2.0f, 400, 0, 0},
+      {"latch, child at 0.8 s, ring 1600", followGuard, true, 25, 0.5, 1600, 0.5f, 0.8f, 2.0f, 400, 0, 0},
       {"latch, child at 0.8 s",     followGuard, true, 60, 0.5, 900, 0.8f, 0.8f, 2.0f, 450, 0, 0},
       {"latch, child at 1.2 s",     followGuard, true, 60, 0.5, 900, 0.8f, 1.2f, 2.0f, 400, 0, 0},
       {"latch, child at 2.5 s",     followGuard, true, 60, 0.5, 900, 0.8f, 2.5f, 2.0f, 400, 0, 0},

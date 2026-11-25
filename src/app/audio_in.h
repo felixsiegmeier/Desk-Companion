@@ -81,6 +81,15 @@ float wakeLevel();
 /** Returns the loudest 1.5 s mean of the current turn, rms. */
 float peakLevel();
 
+/** Returns the loudest frame of the current capture, rms. */
+float loudestLevel();
+
+/** Tells whether the reply's ring has settled (always true for a button turn). */
+bool settled();
+
+/** Returns the time (ms since capture start) at which the tail had settled. */
+uint32_t settledMs();
+
 /** Releases the I2S channel; call when idle to save power and stay silent. */
 void endCapture();
 

@@ -51,10 +51,13 @@ constexpr uint16_t kDropFrames = 25;
 constexpr uint32_t kHoldFrames = 60;
 // Caps the turn; the 25 s buffer is only the hard limit.
 constexpr uint32_t kMaxSpeechMs = 15000;
-// After a reply the room rings for up to a second (rms 650-1200 at the start of
-// the latch). The trigger waits until the level has been below the start
-// threshold for a few frames, or this long, so the reply's own tail is not taken
-// for a child.
+// After a reply the speaker rings (rms 650-1700 at the start of the latch, about
+// 1.4 s until it is quiet). The ring is not speech, but a child talking into it
+// is: a ring decays smoothly, a word starts with a jump. While the ring has not
+// settled, a frame only starts a turn when it stands out from the quietest
+// frame of the last 100 ms by this factor.
+constexpr float kOnsetRatio = 1.3f;
+constexpr uint16_t kTailFrames = 5;
 constexpr uint16_t kSettleFrames = 5;
 constexpr uint32_t kSettleMaxMs = 2200;
 // Stops on a steady background that is above a loud speech peak (a bump, a
@@ -77,6 +80,11 @@ uint16_t gQuiet = 0;
 uint16_t gBelow = 0;
 uint16_t gVoiced = 0;
 bool gSettled = true;
+float gLoudest = 0.0f;
+float gTail[kTailFrames] = {};
+uint16_t gTailPos = 0;
+uint16_t gTailN = 0;
+uint32_t gSettledMs = 0;
 bool gTriggered = false;
 bool gStrict = false;
 bool gEnabled = false;
@@ -294,6 +302,10 @@ void startCapture(uint32_t guardMs, bool strict) {
   gQuiet = 0;
   gBelow = 0;
   gSettled = !strict;
+  gTailPos = 0;
+  gTailN = 0;
+  gSettledMs = 0;
+  gLoudest = 0.0f;
   gVoiced = 0;
   gTriggered = false;
   gFrames = 0;
@@ -358,6 +370,9 @@ Result poll(bool evaluate) {
   }
 
   const float rms = analyseFrame(&gBuffer[gPos], take);
+  if (rms > gLoudest) {
+    gLoudest = rms;
+  }
   gPos += take;
   ++gFrames;
   const uint32_t elapsedMs = gFrames * kFrameSamples * 1000 / kSampleRate;
@@ -373,6 +388,20 @@ Result poll(bool evaluate) {
   }
   pushWindow(rms);
 
+  // The quietest frame of the last 100 ms: the ring's own level, for the onset
+  // test below.
+  gTail[gTailPos] = rms;
+  gTailPos = static_cast<uint16_t>((gTailPos + 1) % kTailFrames);
+  if (gTailN < kTailFrames) {
+    ++gTailN;
+  }
+  float tailMin = rms;
+  for (uint16_t i = 0; i < gTailN; ++i) {
+    if (gTail[i] < tailMin) {
+      tailMin = gTail[i];
+    }
+  }
+
   if (!gTriggered && !gSettled) {
     if (rms < wakeThreshold()) {
       if (++gQuiet >= kSettleFrames) {
@@ -384,13 +413,14 @@ Result poll(bool evaluate) {
     if (elapsedMs >= kSettleMaxMs) {
       gSettled = true;
     }
-    if (!gSettled) {
-      return gPos >= kMaxSamples ? Result::kOverflow : Result::kRecording;
+    if (gSettled) {
+      gSettledMs = elapsedMs;
     }
   }
 
   if (!gTriggered) {
-    if (rms > wakeThreshold()) {
+    const bool onset = gSettled || rms > tailMin * kOnsetRatio;
+    if (rms > wakeThreshold() && onset) {
       if (++gAbove >= kTriggerFrames) {
         gTriggered = true;
         gTriggerFrame = gFrames;
@@ -463,9 +493,15 @@ float lastRms() { return gLastRms; }
 
 float baseline() { return gBaseline; }
 
+bool settled() { return gSettled; }
+
 float wakeLevel() { return wakeThreshold(); }
 
 float peakLevel() { return gPeak; }
+
+float loudestLevel() { return gLoudest; }
+
+uint32_t settledMs() { return gSettledMs; }
 
 void endCapture() {
   if (gEnabled) {
