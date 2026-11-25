@@ -28,7 +28,7 @@ async def main() -> None:
     system = prompting.system_prompt("nora")
     for question in QUESTIONS:
         answer = await llm.chat(question, None, system)
-        emotion, reply = speech.split_tag(answer)
+        emotion, colour, reply = speech.split_tag(answer)
         hits = [word for word in FLAGS if word in reply.lower()]
         mark = ", ".join(hits) if hits else "sauber"
         print(f"Q: {question}")

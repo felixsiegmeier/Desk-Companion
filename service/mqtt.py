@@ -1,9 +1,11 @@
 """Commands from the service to the devices, over MQTT.
 
 The broker runs on the same Pi (Mosquitto in Docker, port 1883, anonymous).
-Messages are tiny and rare, so every publish opens its own connection instead of
-keeping a client alive inside the event loop. That is one synchronous call per
-command, moved off the loop with ``asyncio.to_thread``.
+Messages are tiny and rare. One client serves them all: it connects once in a
+background thread and every publish is queued on it, moved off the event loop
+with ``asyncio.to_thread``. Opening a fresh connection per message worked but
+logged paho's "Client is not connected" once per command and paid a TCP connect
+for each one.
 
 Topics:
 
@@ -13,10 +15,13 @@ Topics:
 
 import asyncio
 import os
+import time
 
-import paho.mqtt.publish as publish
+import paho.mqtt.client as mqtt
 
 import lights
+
+_shared: mqtt.Client | None = None
 
 HOST = os.environ.get("MQTT_HOST", "127.0.0.1")
 # A colour is a guest, not a state: two minutes is enough for "leuchte hell".
@@ -42,29 +47,88 @@ COLOURS = {
     "rosa": (255, 40, 140),
 }
 
+# The model reaches for a picture before a table name - "himmelblau" for a
+# weather answer, "sonnengelb" for the sun. Only the few words that no table
+# name is a substring of need an entry; everything else resolves below.
+SYNONYMS = {"lila": "violett", "pink": "rosa", "purple": "violett"}
 
-def _publish(topic: str, payload: str, retain: bool = False) -> None:
-    """Publishes one message and waits for the broker to accept it.
+
+def resolve(name: str) -> str:
+    """Maps a colour word to a key of :data:`COLOURS`.
+
+    Args:
+        name (str): What the model wrote, for example ``himmelblau``.
+
+    Returns:
+        str: A key of ``COLOURS``, or "" when the word is not a colour.
+    """
+    word = (name or "").strip().lower()
+    if word in COLOURS:
+        return word
+    if word in SYNONYMS:
+        return SYNONYMS[word]
+    for key in COLOURS:
+        if key in word:
+            return key
+    return ""
+
+
+def _client() -> mqtt.Client:
+    """Returns the publishing client, connecting it on first use.
+
+    One client for the process. The old way opened a fresh connection per
+    message and closed it again, which paho logged as "Client is not connected"
+    on every single one (its first loop pass runs before the socket exists) and
+    which paid a TCP connect for every light command.
+
+    Returns:
+        mqtt.Client: The shared client, connected asynchronously.
+    """
+    global _shared
+    if _shared is None:
+        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+        client.connect_async(HOST, PORT)
+        client.loop_start()
+        _shared = client
+    return _shared
+
+
+def _publish(topic: str, payload: str, retain: bool = False) -> bool:
+    """Publishes one message over the shared client.
 
     Args:
         topic (str): Full topic name.
         payload (str): Message body.
         retain (bool): Keep the last value for the next subscriber.
+
+    Returns:
+        bool: True when the broker accepted the message for delivery.
     """
-    publish.single(topic, payload, hostname=HOST, port=PORT, qos=1,
-                   retain=retain)
+    client = _client()
+    if not client.is_connected():
+        # It reconnects by itself; give it a moment rather than dropping the
+        # message, which for a light command would be a silent failure.
+        for _ in range(20):
+            time.sleep(0.05)
+            if client.is_connected():
+                break
+    info = client.publish(topic, payload, qos=1, retain=retain)
+    return info.rc == mqtt.MQTT_ERR_SUCCESS
 
 
 async def publish_async(topic: str, payload: str,
-                        retain: bool = False) -> None:
+                        retain: bool = False) -> bool:
     """Publishes without blocking the event loop.
 
     Args:
         topic (str): Full topic name.
         payload (str): Message body.
         retain (bool): Keep the last value for the next subscriber.
+
+    Returns:
+        bool: True when the broker accepted the message for delivery.
     """
-    await asyncio.to_thread(_publish, topic, payload, retain)
+    return await asyncio.to_thread(_publish, topic, payload, retain)
 
 
 def _payload(table: list[tuple[int, int, int]], level: float,
@@ -167,7 +231,7 @@ async def volume(device: str, step: int) -> None:
 
 
 async def set_light(device: str, colours: list[str] | str, level: float = 1.0,
-                    seconds: int = 60) -> str:
+                    seconds: int = 60, remember: bool = True) -> str:
     """Sets the LED strip of a device.
 
     The model picks colour names; the split across the row is decided here, not
@@ -180,6 +244,9 @@ async def set_light(device: str, colours: list[str] | str, level: float = 1.0,
             Unknown names fall back to white.
         level (float): Brightness 0..1.
         seconds (int): How long to hold the colour, at most ``MAX_SECONDS``.
+        remember (bool): True to store the colour as the last active one, which
+            the night light reuses. False for a mood light, so a flourish does
+            not become the colour the child asked for.
 
     Returns:
         str: A short confirmation for the model, in German.
@@ -193,8 +260,10 @@ async def set_light(device: str, colours: list[str] | str, level: float = 1.0,
     seconds = max(1, min(int(seconds), MAX_SECONDS))
 
     payload = _payload(table, level, seconds)
-    await publish_async(f"desk/{device}/light", payload)
-    lights.remember(device, table, level, seconds)
+    if not await publish_async(f"desk/{device}/light", payload):
+        return "Die Leiste ist nicht erreichbar. Sag das dem Kind kurz und ehrlich."
+    if remember:
+        lights.remember(device, table, level, seconds)
 
     spoken = " und ".join(names)
     return (f"Das Licht steht auf {spoken} mit {int(level * 100)} % fuer "
@@ -218,7 +287,9 @@ async def set_light_rgb(device: str, rgb: tuple[int, int, int],
               min(max(int(rgb[2]), 0), 255))]
     level = min(max(float(level), 0.0), 1.0)
     seconds = max(1, min(int(seconds), MAX_SECONDS))
-    await publish_async(f"desk/{device}/light", _payload(table, level, seconds))
+    if not await publish_async(f"desk/{device}/light",
+                               _payload(table, level, seconds)):
+        return "Die Leiste ist nicht erreichbar. Sag das dem Kind kurz und ehrlich."
     lights.remember(device, table, level, seconds)
     r, g, b = table[0]
     return f"Licht auf #{r:02x}{g:02x}{b:02x}."

@@ -20,6 +20,7 @@ import edge_tts
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
 
+import audio_level
 import conv
 import llm
 import home
@@ -27,6 +28,7 @@ import json
 
 import lights
 import mqtt
+import mood
 import night as night_state
 import notices
 import paused as pause_state
@@ -73,6 +75,10 @@ SAMPLE_RATE = speech.SAMPLE_RATE
 # Spoken messages from the phone. Runtime data, not part of the repository.
 MEDIA = Path(__file__).parent / "media"
 WWW = Path(__file__).parent / "www"
+# Debug dump of the most recent capture, always overwritten. A false trigger or
+# a turn that ended too early cannot be reproduced on demand, and the level
+# metrics alone cannot tell a hum from a voice: the file is the only witness.
+LOGS = Path(__file__).parent / "logs"
 # Messages that were announced but never fetched. The device asks for one on
 # every broker connect, so a message published while it was off is not lost.
 PENDING = Path(__file__).parent / "state" / "pending.json"
@@ -91,6 +97,7 @@ async def start_background() -> None:
     night_state.load()
     volume_state.load()
     lights.load()
+    mood.load()
     timers.start(timer_fired, on_done=clear_timer_ring)
     reminders.start(announce_text, publish_soon)
     home.start()
@@ -422,7 +429,7 @@ async def language_model(payload: dict, device: str = Query(default="")) -> dict
     try:
         answer = await llm.chat(text, history_for(dev),
                                prompting.system_prompt(dev))
-        emotion, reply = speech.split_tag(answer)
+        emotion, _colour, reply = speech.split_tag(answer)
     except Exception as exc:  # noqa: BLE001
         print(f"llm[{dev}]: failed: {type(exc).__name__}: {exc}", flush=True)
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -474,6 +481,14 @@ async def run_turn(audio: bytes, voice: str, device: str,
     seconds = max(len(audio) - 44, 0) / 32000.0
     print(f"turn[{dev}]: start {len(audio)} bytes, {seconds:.2f} s of audio, "
           f"followup={int(follow_up)}, probe={int(probe)}", flush=True)
+    # The most recent capture, always overwritten. There is no serial port on
+    # the assembled device, so this is the only way to hear what the microphone
+    # really got when a turn ends too early or comes back as nonsense.
+    try:
+        LOGS.mkdir(exist_ok=True)
+        (LOGS / "last-turn.wav").write_bytes(audio)
+    except OSError as exc:
+        print(f"turn[{dev}]: cannot keep the capture: {exc}", flush=True)
 
     playable: list[dict] = []
     try:
@@ -490,6 +505,19 @@ async def run_turn(audio: bytes, voice: str, device: str,
             # the room still ringing from the last answer. Say nothing.
             print(f"turn[{dev}]: follow-up without speech, ignored", flush=True)
             return Response(status_code=204)
+        if follow_up and transcript:
+            # A non-empty transcript is not proof of speech: Whisper invents
+            # "Vielen Dank." on near-silence, and one such turn fed the next
+            # latch for thirteen rounds. Measure the audio before the model
+            # runs; the level line is the tuning data for the threshold.
+            asked, level = audio_level.has_speech(audio)
+            print(f"turn[{dev}]: follow-up level peak={level['peak']:.0f} "
+                  f"voiced={level['voiced_ms']}/{level['duration_ms']} ms "
+                  f"bar={level['threshold']:.0f} "
+                  f"{'ok' if asked else 'no speech, ignored'} | {transcript!r}",
+                  flush=True)
+            if not asked:
+                return Response(status_code=204)
         if not transcript:
             transcript = ""
             emotion = "neutral"
@@ -511,11 +539,22 @@ async def run_turn(audio: bytes, voice: str, device: str,
                            "Sage am Ende der Antwort, was darin steht, nicht nur "
                            "dass etwas wartet.")
             try:
-                emotion, spoken = await speech.open_answer(
+                # A colour of its own, now and then. The model names the colour
+                # in its tag, the budget here decides whether it is honoured.
+                allowed = mood.begin_turn(dev) and not night_state.is_on(dev)
+                if allowed:
+                    system += f"\n\n{mood.NOTE}"
+                emotion, colour, spoken = await speech.open_answer(
                     transcript, history_for(dev), system,
                     dev, edge_voice, preset_pitch,
                     max_tokens=speech.answer_tokens(transcript),
                     intro=[str(MEDIA / item["ident"]) for item in playable])
+                name = mqtt.resolve(colour) if allowed else ""
+                if name:
+                    # Only now: a declined turn raised above, and an answer
+                    # nobody hears should not leave a colour behind either.
+                    await mqtt.set_light(dev, [name], 1.0, mood.SECONDS,
+                                         remember=False)
             except speech.Aborted:
                 # Not addressed to the robot: stay silent, keep the session and
                 # the waiting notices as they are.
@@ -577,7 +616,8 @@ async def run_turn(audio: bytes, voice: str, device: str,
 async def device_event(device: str = "", result: str = "",
                        baseline: float = 0.0, wake: float = 0.0,
                        peak: float = 0.0, last: float = 0.0,
-                       loudest: float = 0.0, settled: int = 0) -> dict:
+                       loudest: float = 0.0, settled: int = 0,
+                       trig: int = -1, trace: str = "") -> dict:
     """Logs one event from the device, such as how a latch ended.
 
     Args:
@@ -590,6 +630,10 @@ async def device_event(device: str = "", result: str = "",
         last (float): Level of the last frame, rms.
         loudest (float): Loudest frame of the latch, rms.
         settled (int): Milliseconds until the reply's tail had settled.
+        trig (int): Index in ``trace`` where the turn started, -1 for none.
+        trace (str): Level of the microphone every 100 ms from the moment it
+            was armed after the reply, comma separated. Sample 0 is the
+            speaker's ring; the jump that opens a turn is visible here.
 
     Returns:
         dict: ``{"ok": True}``.
@@ -597,7 +641,9 @@ async def device_event(device: str = "", result: str = "",
     dev = resolve_device(device)
     print(f"event[{dev}]: latch={result[:20]} baseline={baseline:.0f} "
           f"wake={wake:.0f} peak={peak:.0f} loudest={loudest:.0f} "
-          f"last={last:.0f} settled_ms={settled}", flush=True)
+          f"last={last:.0f} settled_ms={settled} trig={trig}", flush=True)
+    if trace:
+        print(f"event[{dev}]: trace={trace}", flush=True)
     return {"ok": True}
 
 

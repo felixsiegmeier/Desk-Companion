@@ -204,7 +204,7 @@ async def switch_light(name: str, on: bool,
             notes.append(f"Hue nicht erreichbar ({exc})")
 
     for prefix in target.get("tasmota", []):
-        if _client is None:
+        if _client is None or not _client.is_connected():
             notes.append("MQTT ist nicht verbunden")
             continue
         with _lock:
@@ -212,8 +212,18 @@ async def switch_light(name: str, on: bool,
         if online == "Offline":
             notes.append(f"{prefix} ist offline")
             continue
+        failed = False
         for command, value in _tasmota_body(on, brightness, colour):
-            _client.publish(f"cmnd/{prefix}/{command}", value)
+            info = _client.publish(f"cmnd/{prefix}/{command}", value)
+            if info.rc != mqtt.MQTT_ERR_SUCCESS:
+                failed = True
+                break
+        if failed:
+            # Publishing on a client that is between connections fails without
+            # an exception. Claiming "an" after that would be a lie the child
+            # can see: the light did not change.
+            notes.append(f"{prefix} nicht erreichbar")
+            continue
         did_something = True
 
     state = "an" if on else "aus"

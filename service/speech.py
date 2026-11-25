@@ -651,32 +651,53 @@ def _parse_rgb(value) -> tuple[int, int, int] | None:
             max(0, min(255, blue)))
 
 
-def split_tag(text: str) -> tuple[str, str]:
+def split_tag(text: str) -> tuple[str, str, str]:
     """Splits a leading emotion tag off a complete answer.
 
     Used by the endpoints that get the whole reply at once instead of a stream.
 
     Args:
-        text (str): The model answer, possibly starting with ``[freude]``.
+        text (str): The model answer, possibly starting with ``[freude]`` or
+            ``[freude:himmelblau]``.
 
     Returns:
-        tuple: The emotion name and the answer without the tag.
+        tuple: The emotion name, the optional colour from behind the colon
+            (empty when the tag carries none), and the answer without the tag.
     """
     stripped = text.lstrip()
     if stripped.startswith("[") and "]" in stripped[:MAX_TAG + 1]:
         tag, _, rest = stripped.partition("]")
-        name = tag[1:].strip().lower()
-        # A bracket at the very start is protocol, never prose. Strip it even
-        # when the model invents a name, so nobody hears "[seufzend]" spoken.
-        return (name if name in EMOTIONS else "neutral"), strip_tags(rest)
-    return "neutral", strip_tags(text)
+        emotion, colour = parse_tag(tag[1:])
+        return emotion, colour, strip_tags(rest)
+    return "neutral", "", strip_tags(text)
+
+
+def parse_tag(body: str) -> tuple[str, str]:
+    """Splits the inside of a tag into an emotion and an optional colour.
+
+    A colour behind a colon is protocol too, never prose: the tag as a whole is
+    stripped from the answer either way, so an invented word cannot be spoken.
+
+    Args:
+        body (str): Text between the brackets, for example ``freude:tuerkis``.
+
+    Returns:
+        tuple: The emotion name, ``neutral`` when unknown, and the colour word
+            as the model wrote it, empty when there is none.
+    """
+    name, _, colour = body.partition(":")
+    name = name.strip().lower()
+    if name not in EMOTIONS:
+        print(f"speech: unknown emotion '{name}'", flush=True)
+        name = "neutral"
+    return name, colour.strip().lower()
 
 
 class Aborted(Exception):
     """Raised when the model decided the speech was not for it."""
 
 
-async def read_tag(deltas) -> tuple[str, str]:
+async def read_tag(deltas) -> tuple[str, str, str]:
     """Reads the emotion tag from the start of a streamed answer.
 
     Stops as soon as the tag is known: the first characters decide, so a model
@@ -686,7 +707,8 @@ async def read_tag(deltas) -> tuple[str, str]:
         deltas: Async iterator of model text pieces.
 
     Returns:
-        tuple: The emotion name and the text that follows the tag.
+        tuple: The emotion name, the optional colour behind the colon (empty
+            when there is none), and the text that follows the tag.
     """
     buffer = ""
     while True:
@@ -694,21 +716,20 @@ async def read_tag(deltas) -> tuple[str, str]:
         if stripped.startswith("["):
             if "]" in stripped:
                 tag, _, rest = stripped.partition("]")
-                name = tag[1:].strip().lower()
-                if name == ABORT_TAG:
+                body = tag[1:].strip().lower()
+                if body == ABORT_TAG:
                     raise Aborted()
-                if name not in EMOTIONS:
-                    print(f"speech: unknown emotion '{name}'", flush=True)
-                return (name if name in EMOTIONS else "neutral"), rest.strip()
+                name, colour = parse_tag(tag[1:])
+                return name, colour, rest.strip()
             if len(stripped) > MAX_TAG:
-                return "neutral", buffer
+                return "neutral", "", buffer
         elif stripped:
-            return "neutral", buffer
+            return "neutral", "", buffer
 
         try:
             buffer += await deltas.__anext__()
         except StopAsyncIteration:
-            return "neutral", buffer
+            return "neutral", "", buffer
 
 
 async def execute(call: dict, device: str) -> str:
@@ -936,7 +957,7 @@ class Spoken:
 
                 ledger = {"calls": []}
                 deltas = llm.stream_messages(messages, tools=TOOLS, ledger=ledger)
-                _, prefix = await read_tag(deltas)
+                _, _, prefix = await read_tag(deltas)
         except Exception as exc:  # noqa: BLE001 - one bad sentence must not kill the turn
             print(f"speech: {exc}", flush=True)
         finally:
@@ -1042,7 +1063,7 @@ async def _speak(text: str, voice: str, pitch: str) -> AsyncIterator[bytes]:
 async def open_answer(user_text: str, history: list[dict], system: str,
                       device: str, voice: str, pitch: str,
                       max_tokens: int = MAX_ANSWER_TOKENS,
-                      intro: list[str] | None = None) -> tuple[str, Spoken]:
+                      intro: list[str] | None = None) -> tuple[str, str, Spoken]:
     """Starts the answer and reads its emotion tag.
 
     Args:
@@ -1053,9 +1074,11 @@ async def open_answer(user_text: str, history: list[dict], system: str,
         voice (str): Edge voice name.
         pitch (str): Pitch offset.
         max_tokens (int): Cap on the answer length in tokens.
+        intro (list[str] | None): Stored recordings to play before the answer.
 
     Returns:
-        tuple: The emotion name and the stream that will speak the answer.
+        tuple: The emotion name, the optional colour the model put in its tag
+            (empty when there is none), and the stream that speaks the answer.
     """
     messages = [{"role": "system", "content": system}]
     messages.extend(history)
@@ -1065,6 +1088,6 @@ async def open_answer(user_text: str, history: list[dict], system: str,
     deltas = llm.stream_messages(messages, max_tokens=max_tokens, tools=TOOLS,
                                  ledger=ledger,
                                  force_tool=forced_tool(user_text))
-    emotion, prefix = await read_tag(deltas)
-    return emotion, Spoken(prefix, deltas, ledger, messages, device, voice,
-                           pitch, intro)
+    emotion, colour, prefix = await read_tag(deltas)
+    return emotion, colour, Spoken(prefix, deltas, ledger, messages, device,
+                                   voice, pitch, intro)
