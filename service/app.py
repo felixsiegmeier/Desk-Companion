@@ -563,6 +563,30 @@ async def run_turn(audio: bytes, voice: str, device: str,
                              headers={"X-Emotion": emotion})
 
 
+@app.get("/device_event")
+async def device_event(device: str = "", result: str = "",
+                       baseline: float = 0.0, wake: float = 0.0,
+                       peak: float = 0.0, last: float = 0.0) -> dict:
+    """Logs one event from the device, such as how a latch ended.
+
+    Args:
+        device (str): Device id, may be empty or unknown.
+        result (str): ``none`` when the latch expired, ``follow-up`` when the
+            child answered.
+        baseline (float): Quiet after the last turn, rms.
+        wake (float): Start threshold of the latch, rms.
+        peak (float): Loudest 1.5 s mean of the current turn, rms.
+        last (float): Level of the last frame, rms.
+
+    Returns:
+        dict: ``{"ok": True}``.
+    """
+    dev = resolve_device(device)
+    print(f"event[{dev}]: latch={result[:20]} baseline={baseline:.0f} "
+          f"wake={wake:.0f} peak={peak:.0f} last={last:.0f}", flush=True)
+    return {"ok": True}
+
+
 @app.post("/turn")
 async def turn(
     file: UploadFile = File(...),

@@ -1,5 +1,6 @@
 #include "companion.h"
 
+#include <ArduinoOTA.h>
 #include <Arduino.h>
 #include <esp_heap_caps.h>
 
@@ -8,6 +9,7 @@
 #include "net.h"
 #include "audio_out.h"
 #include "pins.h"
+#include "secrets.h"
 #include "ui.h"
 
 namespace companion {
@@ -104,6 +106,40 @@ void stopCapture() {
   }
 }
 
+/**
+ * Tells the server how the latch ended and the levels that decided it.
+ *
+ * Latch problems used to be guessed from the child's account. Now every latch
+ * leaves one line in the server log: "none" (nobody answered) or "follow-up".
+ */
+void reportLatch(const char* result) {
+  char query[200];
+  snprintf(query, sizeof(query),
+           "device=%s&result=%s&baseline=%.0f&wake=%.0f&peak=%.0f&last=%.0f",
+           kDeviceId, result, audio_in::baseline(), audio_in::wakeLevel(),
+           audio_in::peakLevel(), audio_in::lastRms());
+  net::sendEvent(query);
+}
+
+/**
+ * Accepts over-the-air firmware updates once Wi-Fi is up.
+ *
+ * The new image goes to the inactive slot, so a failed upload leaves the
+ * working firmware in place. Flashing over USB still works.
+ */
+void serviceOta() {
+  static bool started = false;
+  if (!started && net::wifiConnected()) {
+    ArduinoOTA.setHostname(kDeviceId);
+    ArduinoOTA.setPassword(kOtaPassword);
+    ArduinoOTA.begin();
+    started = true;
+  }
+  if (started) {
+    ArduinoOTA.handle();
+  }
+}
+
 void startCapture(uint32_t guardMs = 600, bool strict = false) {
   audio_in::startCapture(guardMs, strict);
   gCaptureRunning = true;
@@ -195,6 +231,7 @@ bool begin() {
 
 void tick() {
   const uint32_t now = millis();
+  serviceOta();
   pollButton(now);
   handlePress(now);
   // The link must come up even while the child is speaking into the device:
@@ -404,6 +441,7 @@ void tick() {
     case State::kLatch: {
       const uint32_t elapsed = now - gLatchStart;
       if (elapsed >= kLatchMs) {
+        reportLatch("none");
         toIdle(now);
         break;
       }
@@ -424,6 +462,7 @@ void tick() {
       if (audio_in::triggered()) {
         Serial.printf("follow-up detected (floor %.0f, rms %.0f)\n",
                       audio_in::noiseFloor(), audio_in::lastRms());
+        reportLatch("follow-up");
         ui::setState(ui::State::kListening);
         enter(State::kListening, now);
       }

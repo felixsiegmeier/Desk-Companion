@@ -83,6 +83,19 @@ bool fetchPhrase(const char* path, int16_t* buffer, size_t maxFrames,
  */
 bool aborted();
 
+/**
+ * Reports one event to the server as a GET with a query string.
+ *
+ * Fire and forget: the reply is not read, and a failure only costs the log line.
+ *
+ * Args:
+ *   query: URL-encoded parameters, without the leading '?'.
+ *
+ * Returns:
+ *   bool: True if the request was written.
+ */
+bool sendEvent(const char* query);
+
 /** Closes the connection. */
 void endTurn();
 

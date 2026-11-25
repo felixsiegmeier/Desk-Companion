@@ -473,6 +473,26 @@ const char* emotion() { return gEmotion; }
 
 bool aborted() { return gAborted; }
 
+bool sendEvent(const char* query) {
+  if (!wifiConnected() && !connectWifi(millis())) {
+    return false;
+  }
+  if (!gClient.connect(kServerHost, kServerPort, kConnectTimeoutMs)) {
+    return false;
+  }
+  gClient.setTimeout(kIoTimeoutMs);
+  char request[256];
+  const int length = snprintf(request, sizeof(request),
+                              "GET /device_event?%s HTTP/1.1\r\nHost: %s:%u\r\n"
+                              "Connection: close\r\n\r\n",
+                              query, kServerHost, kServerPort);
+  const bool written = length > 0 && static_cast<size_t>(length) < sizeof(request) &&
+                       gClient.write(reinterpret_cast<const uint8_t*>(request),
+                                     length) == static_cast<size_t>(length);
+  gClient.stop();
+  return written;
+}
+
 void endTurn() {
   gStreaming = false;
   delete gReader;

@@ -72,6 +72,15 @@ float noiseFloor();
 /** Returns the RMS of the last analysed frame, for diagnostics. */
 float lastRms();
 
+/** Returns the baseline (quiet after the last turn), 0 until one exists. */
+float baseline();
+
+/** Returns the start threshold of the current capture, rms. */
+float wakeLevel();
+
+/** Returns the loudest 1.5 s mean of the current turn, rms. */
+float peakLevel();
+
 /** Releases the I2S channel; call when idle to save power and stay silent. */
 void endCapture();
 

@@ -461,6 +461,12 @@ float noiseFloor() { return gFloor; }
 
 float lastRms() { return gLastRms; }
 
+float baseline() { return gBaseline; }
+
+float wakeLevel() { return wakeThreshold(); }
+
+float peakLevel() { return gPeak; }
+
 void endCapture() {
   if (gEnabled) {
     i2s_channel_disable(gRx);
