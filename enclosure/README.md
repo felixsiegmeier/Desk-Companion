@@ -49,11 +49,11 @@ The viewer has no file dialog: it displays whatever a Python process sends with
 | `faceplate.stl` | 64.0 × 64.0 × 2.1 | 5.7 cm³ | fits both bodies |
 | `base_a.stl` | 89.5 × 66.8 × 3.2 | 11.7 cm³ | fits `body_a` only |
 | `base_b.stl` | 92.0 × 69.1 × 3.2 | 12.4 cm³ | fits `body_b` only |
-| `button.stl` | Ø20 × 9.0 | 2.2 cm³ | fits both |
+| `button.stl` | Ø20 × 10.0 | 2.2 cm³ | fits both |
 | `diffuser.stl` | 54.0 × 4.6 × 1.0 | 0.3 cm³ | fits both |
 | `tile_display.stl` | 48.8 × 56.7 × 3.5 | 4.7 cm³ | the display's opening and lip |
 | `tile_led.stl` | 65.7 × 19.2 × 6.0 | 4.4 cm³ | the strip pocket |
-| `tile_button.stl` | 30 × 30 × 3.5 | 2.3 cm³ | seat and thread hole, as thick as the body |
+| `tile_button.stl` | 30 × 30 × 3.4 | 2.3 cm³ | seat and thread hole, as thick as the body |
 
 The two bodies differ only in silhouette; faceplate, button and diffuser are
 shared, the base follows the footprint.
@@ -89,19 +89,10 @@ Front is `-Y`, up is `+Z`, the floor is `z = 0`.
   length 5.5, nut 2.25, spring ring 1.5, stroke 1.7). The seat's depth is the
   switch's thread budget: 1.2 mm of material leaves 0.55 mm with ring and nut,
   and it puts the cap's bottom level with the seat's rim.
-- Button cap: a 2.3 mm pocket for the 6.4 stem plus a Ø10 × 1.5 counterbore for
-  the 9.6 bezel under it. The pocket leaves 1.9 mm of travel for the 1.7 stroke;
-  the counterbore keeps the cap off the bezel, which would block it after 0.7.
-- Speaker: pad 34 × 44 on the right flank, 8 mm forward of the flank's
-  centre, Ø1.2 grille. The pocket is cut against the shell shrunk by 1.5 mm,
-  not as a straight prism, so it follows the curve and cannot break through.
-- USB-C: 13 × 7 opening in a 16 × 10 × 1.2 flange recess, right flank at
-  `z = 13`.
-- Base: 2 mm plate flush in the floor opening, four M3 insert bosses at
-  `x = ±35` - at ±30 their 9 mm width reached into the LED pocket.
-- Vents: 5 slots 3 x 12 on the back at `z = 60`, 5 slots 3 x 8 at `z = 14`,
-  pitch 6.5. Vertical, so the top edge is a 3 mm bridge; 3.5 mm pillars
-  between them keep the shell stiff.
+- Button cap, 10 mm high, floats 2.0 mm above the seat's floor. From the underside:
+  Ø11.5 × 4 for the 10.6 nut (it dives in on the press), then Ø5.9 × 4 for the
+  red stem, glued in. The seat is a guide; the switch's stroke ends when the cap
+  reaches the floor, so the gap (2.0) must be at least the stroke (1.7).
 
 ## Assembly order
 
@@ -115,8 +106,8 @@ Front is `-Y`, up is `+Z`, the floor is `z = 0`.
 4. Speaker glued into the side pad.
 5. Faceplate: top tongue into the slot, then 2× M3×6 from inside through the
    1 mm web into the bosses.
-6. Button: nut on the inside of the thread, cap pressed onto the 6 mm
-   stem; its pocket is 2.3 mm deep so the switch can travel its 1.7 mm.
+6. Button: the cap goes over the switch's nut and red stem. Glue the red stem into
+   the Ø5.9 socket, 4 mm deep. Nut on the inside of the thread, as before.
 7. Base: 4× Ruthex RX-M3x5.7 pressed into the bosses from below, plate in,
    4× M3×8 from underneath.
 8. Electronics last; the cavity is 90 × 66 at the floor and 50 mm deep at the
@@ -186,10 +177,10 @@ Each one has a reason; none is cosmetic.
    only 12–14 mm of dome remain. A rounder top needs a narrower faceplate.
 5. **Base as a flush plate.** A 2 mm rebate in a 2 mm wall leaves a knife edge,
    so the plate fills the floor opening and the seam is a hairline.
-6. **Button pocket 2.3 mm, not 7.2 and not 4.2.** 7.2 bottomed out on the switch,
-   and 4.2 left exactly zero travel (bench test, 2026-11-23). 2.3 = head 4.2 -
-   stroke 1.7 - 0.2. **Counterbore 1.5 mm** for the 9.6 bezel: without it the cap
-   lands on the bezel after 0.7 mm instead of on the stem.
+6. **Button cap is a nut recess and a stem socket, not a pocket.** Measured on the
+   switch: nut Ø10.6 is the widest part the cap passes over, red stem Ø5.8-6.4,
+   stroke 1.7-2.0. The earlier 2.3 mm pocket and 1.5 mm counterbore were built on
+   a head height that did not hold. The stem is glued, so the socket is 5.9.
 7. **Button hole 7.2 mm, not 10.3.** The switch's thread is 6.72 mm across and
    its chrome plate 9.6 mm; a 10.3 mm hole let the whole switch drop through.
 8. **The visible bar is 4.6 mm, not the strip's 10.5.** The LEDs are 5 mm wide

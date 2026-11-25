@@ -237,16 +237,23 @@ def main() -> int:
         ring = params.BUTTON_WASHER_T
         spare = params.BUTTON_THREAD_L - panel - nut - ring
         bare = params.BUTTON_THREAD_L - panel - nut
-        room = params.BUTTON_STEM_H - params.BUTTON_ACTUATOR_DEPTH
+        gap = params.BUTTON_GAP
         print(f"  body_{suffix}: panel {panel:.2f}, thread "
               f"{params.BUTTON_THREAD_L:.2f}, nut {nut:.2f}, ring {ring:.2f} -> "
               f"{spare:+.2f} with ring, {bare:+.2f} without; "
-              f"cap room {room:.2f} vs stroke {params.BUTTON_STROKE:.2f}")
+              f"cap gap {gap:.2f} vs stroke {params.BUTTON_STROKE:.2f}, "
+              f"recess {params.BUTTON_RECESS_DEPTH:.1f} deep, nut {params.BUTTON_NUT_T:.2f} tall, dia {params.BUTTON_NUT_D:.1f}")
         if spare < 0:
             failures.append(f"body_{suffix}: button thread {spare:.2f} mm short")
-        if room < params.BUTTON_STROKE + 0.1:
-            failures.append(f"body_{suffix}: cap room {room:.2f} mm for a "
+        if gap < params.BUTTON_STROKE:
+            failures.append(f"body_{suffix}: cap gap {gap:.2f} mm under the "
                             f"{params.BUTTON_STROKE:.2f} stroke")
+        if params.BUTTON_NUT_T > params.BUTTON_RECESS_DEPTH:
+            failures.append(f"body_{suffix}: recess {params.BUTTON_RECESS_DEPTH:.1f} "
+                            f"mm does not take the {params.BUTTON_NUT_T:.2f} mm nut")
+        if params.BUTTON_RECESS_D < params.BUTTON_NUT_D + 0.6:
+            failures.append(f"body_{suffix}: recess {params.BUTTON_RECESS_D:.1f} mm "
+                            f"clears the nut by under 0.3 mm a side")
 
     print("\npart checks: bought parts as placeholders, every pair")
     for suffix, spec in (("a", params.BODY_A), ("b", params.BODY_B)):

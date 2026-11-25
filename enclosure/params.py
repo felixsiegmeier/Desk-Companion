@@ -144,23 +144,21 @@ BUTTON_SEAT_D = 21.0  #: 0.5 mm per side around the 20 mm cap
 # the cap's bottom level with the seat's rim.
 BUTTON_SEAT_DEPTH = 2.3
 BUTTON_CAP_D = 20.0
-BUTTON_CAP_H = 9.0
-BUTTON_ACTUATOR = 6.4  #: measured; the cap's pocket fits the stem
-# The head above the seat's floor is 4.2 tall and the switch's stroke is 1.7, so
-# the cap's pocket is 4.2 - 1.7 - 0.2 = 2.3: the cap's bottom then sits 1.9 mm
-# above the seat's floor and the stroke fits with 0.2 to spare.
-BUTTON_STEM_H = 4.2
-BUTTON_STROKE = 1.7
-BUTTON_ACTUATOR_DEPTH = 2.3
+BUTTON_CAP_H = 10.0  #: 8 mm of inside from the underside, 2 mm roof
+# The cap's underside rests this far above the seat's floor. The seat is a guide
+# only: the cap floats over the recess, and the switch's stroke ends when the
+# cap reaches the floor. The gap must be at least the stroke.
+BUTTON_GAP = 2.0
+BUTTON_STROKE = 1.7  #: measured; 2.0 at most
+BUTTON_RECESS_D = 11.5  #: nut Ø10.6 plus clearance, the nut dives in here
+BUTTON_RECESS_DEPTH = 4.0
+BUTTON_ACTUATOR = 5.9  #: red stem, measured 5.8-6.4 across; glued into this hole
+BUTTON_ACTUATOR_DEPTH = 4.0  #: the stem goes 4 mm into the cap
 BUTTON_PLATE_D = 9.6  #: chrome bezel under the cap, measured
-# The bezel is 9.6 across and sits under the cap's annulus, so the cap would land
-# on it after 0.7 mm. A 10 mm counterbore 1.5 mm deep lets it sink past.
-BUTTON_BEZEL_CLEAR_D = 10.0
-BUTTON_BEZEL_CLEAR = 1.5
 BUTTON_PLATE_T = 1.2
 BUTTON_THREAD_D = 6.72  #: measured across the thread
 BUTTON_THREAD_L = 5.5  #: measured
-BUTTON_NUT_D = 11.8
+BUTTON_NUT_D = 10.6  #: measured, the widest part the cap passes over
 BUTTON_NUT_T = 2.25  #: caliper; the sketch's 1.5 is its one wrong number
 BUTTON_WASHER_T = 1.5  #: the spring ring, measured
 

@@ -1,17 +1,15 @@
 """Button cap: the coral dome over the 10 mm panel button.
 
-The cap sits in the 21 mm seat at the top and covers the switch's head. Two
-recesses, not one:
+The cap floats 2 mm above the seat's floor and drops onto it when the switch
+bottoms out, so the floor is the stop. Two recesses from the underside, one
+above the other:
 
-- a 2.3 mm pocket for the 6.4 mm stem. The head is 4.2 tall and the stroke is
-  1.7, so 2.3 leaves the cap's bottom 1.9 mm above the seat's floor - the stroke
-  fits with 0.2 to spare. Deeper and the cap cannot be pressed, shallower and it
-  rides too high.
-- a 10 mm counterbore, 1.5 deep, for the 9.6 mm chrome bezel under it. Without
-  it the cap lands on the bezel after 0.7 mm instead of on the stem.
+- Ø11.5 × 4 for the 10.6 mm nut. It dives into the cap as the cap is pressed.
+- Ø5.9 × 4 above it for the red stem, which is glued in.
 
-The dome is a filleted cylinder rather than an ellipsoid: the same silhouette at
-this size, and a tessellation without a pole, which keeps the STL closed.
+Inside height is 8 mm, the roof is 2 mm, so the cap is 10 mm high. The dome is a
+filleted cylinder rather than an ellipsoid: the same silhouette at this size,
+and a tessellation without a pole, which keeps the STL closed.
 """
 
 from __future__ import annotations
@@ -30,8 +28,10 @@ def build() -> object:
     cap = Pos(0, 0, p.BUTTON_CAP_H / 2) * Cylinder(p.BUTTON_CAP_D / 2, p.BUTTON_CAP_H)
     top = cap.edges().filter_by(GeomType.CIRCLE).sort_by(Axis.Z)[-1]
     cap = fillet(top, 6.4)
-    cap -= Pos(0, 0, p.BUTTON_ACTUATOR_DEPTH / 2 - 0.05) * Cylinder(
-        p.BUTTON_ACTUATOR / 2, p.BUTTON_ACTUATOR_DEPTH)
-    cap -= Pos(0, 0, p.BUTTON_BEZEL_CLEAR / 2 - 0.05) * Cylinder(
-        p.BUTTON_BEZEL_CLEAR_D / 2, p.BUTTON_BEZEL_CLEAR)
+    # Each cutter overlaps the one below by 0.5 mm. Stopping them exactly on
+    # each other left a 0.05 mm membrane across the stem's socket.
+    cap -= Pos(0, 0, (p.BUTTON_RECESS_DEPTH - 0.05) / 2) * Cylinder(
+        p.BUTTON_RECESS_D / 2, p.BUTTON_RECESS_DEPTH + 0.05)
+    cap -= Pos(0, 0, p.BUTTON_RECESS_DEPTH + p.BUTTON_ACTUATOR_DEPTH / 2 - 0.25) * Cylinder(
+        p.BUTTON_ACTUATOR / 2, p.BUTTON_ACTUATOR_DEPTH + 0.5)
     return cap

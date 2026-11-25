@@ -109,7 +109,7 @@ def button(spec: p.BodySpec) -> object:
 
     The part's own model stands at the origin for printing, so checking it
     against the body says nothing. This translates that model to where it
-    really sits - the bottom on the switch's stem, not on the seat's floor.
+    really sits - the underside BUTTON_GAP above the seat's floor.
 
     Args:
         spec (p.BodySpec): Silhouette in use.
@@ -119,8 +119,7 @@ def button(spec: p.BodySpec) -> object:
     """
     from button import build as cap
 
-    bottom = (spec.height - p.BUTTON_SEAT_DEPTH
-              + p.BUTTON_STEM_H - p.BUTTON_ACTUATOR_DEPTH)
+    bottom = spec.height - p.BUTTON_SEAT_DEPTH + p.BUTTON_GAP
     y = (spec.y_front(spec.height - 1.0)
          + spec.depth(spec.height - 1.0) / 2)
     return Pos(0, y, bottom) * cap()
