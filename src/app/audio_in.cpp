@@ -20,9 +20,13 @@ namespace {
 constexpr float kWakeFactor = 1.8f;
 constexpr float kWakeMargin = 80.0f;
 // After an answer the microphone listens into the room; a distant conversation
-// must not start a turn. The latch margin is a little above the button's.
-constexpr float kStrictWakeFactor = 2.0f;
-constexpr float kStrictWakeMargin = 120.0f;
+// must not start a turn. The latch used to be much stricter than the button's
+// margin, which made it miss the child it was opened for: measured overnight,
+// a follow-up arrived at 40-124 rms while the room sat at 7-9 and the latch
+// wanted 129. The strong protection is the service-side speech gate anyway, so
+// the latch may sit just below the button threshold instead of above it.
+constexpr float kStrictWakeFactor = 1.5f;
+constexpr float kStrictWakeMargin = 60.0f;
 constexpr float kFloorMinimum = 18.0f;
 // Until a turn has ended once there is no baseline: the quietest frames stand in.
 constexpr float kFloorFallback = 2.2f;
@@ -44,8 +48,11 @@ constexpr uint16_t kBaselineFrames = 50;
 constexpr float kBaselineStep = 1.3f;
 // Drop relative to the turn's loudest level: about -9 dB.
 constexpr float kDropFraction = 0.35f;
-// A drop of the mean below the stop threshold has to last this long (0.5 s).
-constexpr uint16_t kDropFrames = 25;
+// A drop of the mean below the stop threshold has to last this long. It was
+// 0.5 s, and a tester who paused for a breath lost the rest of his sentence
+// ("...erzählt. Hast du" was the whole turn): half a second of quiet is a
+// breath, not the end. 0.8 s costs that much extra silence per turn.
+constexpr uint16_t kDropFrames = 40;
 // The 1.5 s window is mostly speech for a while after the trigger; a soft voice
 // in a noisy room looks like silence for that time, so no stop is judged early.
 constexpr uint32_t kHoldFrames = 60;
@@ -66,7 +73,14 @@ constexpr float kSpeechOverRoom = 2.2f;
 constexpr float kAmbientCap = 0.55f;
 // If nobody speaks at all, give up instead of running into the 25 s cap.
 constexpr uint32_t kNoSpeechMs = 6000;
-constexpr float kHpAlpha = 0.995f;  // one-pole high-pass, about 13 Hz
+// One-pole high-pass before anything is measured, about 127 Hz. It used to sit
+// at 13 Hz, which let a wandering DC offset of the microphone through: thirteen
+// latch turns in a row were started by it, and 87 % of those captures' energy
+// was below 60 Hz. Speech has nothing there - a child's voice starts around
+// 200 Hz and carries its content above 1 kHz - so the cut costs no detection
+// and buys a quiet input. It also cleans the WAV that goes to the speech
+// recogniser, which was inventing "Vielen Dank." out of the same drift.
+constexpr float kHpAlpha = 0.95f;
 
 i2s_chan_handle_t gRx = nullptr;
 int16_t* gBuffer = nullptr;

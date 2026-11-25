@@ -15,8 +15,10 @@
 namespace companion {
 namespace {
 
-// How long the mic stays open after the robot finished speaking.
-constexpr uint32_t kLatchMs = 4000;
+// How long the mic stays open after the robot finished speaking. A slow child
+// was still starting a sentence when four seconds ran out; six leaves room for
+// an answer that arrives late.
+constexpr uint32_t kLatchMs = 6000;
 // Silence after playback before the mic opens; the amplifier and room ring.
 constexpr uint32_t kTailMs = 300;
 // Longest wait for the speaker's ring to settle before the latch starts anyway.
@@ -74,6 +76,45 @@ bool gNightEnded = false;
 // fresh button press. The service keeps night mode on for such a turn.
 bool gFollowUp = false;
 
+// Level trace of the tail-and-latch window, reported with the latch outcome.
+// The enclosure is closed, there is no serial port any more, so the device has
+// to carry its own diagnostics: sample 0 is the speaker's ring at the moment
+// the microphone is armed, and the jump that starts a turn is visible as the
+// sample it happened at.
+constexpr uint32_t kTraceStepMs = 100;
+constexpr size_t kTraceMax = 64;  // 6.4 s: the tail, the settle and the latch
+uint16_t gTrace[kTraceMax] = {};
+size_t gTraceCount = 0;
+uint32_t gTraceMs = 0;
+int16_t gTraceTrigger = -1;
+
+void traceReset(uint32_t now) {
+  gTraceCount = 0;
+  gTraceMs = now;
+  gTraceTrigger = -1;
+}
+
+void traceSample(uint32_t now) {
+  if (gTraceCount < kTraceMax && now - gTraceMs >= kTraceStepMs) {
+    gTraceMs = now;
+    gTrace[gTraceCount++] = static_cast<uint16_t>(audio_in::lastRms());
+  }
+}
+
+/** Writes the trace as a comma-separated list of rms values. */
+void traceText(char* out, size_t size) {
+  size_t used = 0;
+  out[0] = '\0';
+  for (size_t i = 0; i < gTraceCount; ++i) {
+    const int written = snprintf(out + used, size - used, i ? ",%u" : "%u",
+                                 static_cast<unsigned>(gTrace[i]));
+    if (written < 0 || static_cast<size_t>(written) >= size - used) {
+      break;
+    }
+    used += static_cast<size_t>(written);
+  }
+}
+
 const char* stateName(State state) {
   switch (state) {
     case State::kIdle:
@@ -118,13 +159,16 @@ void stopCapture() {
  * leaves one line in the server log: "none" (nobody answered) or "follow-up".
  */
 void reportLatch(const char* result) {
-  char query[240];
+  char trace[kTraceMax * 6 + 1];
+  traceText(trace, sizeof(trace));
+  char query[240 + sizeof(trace)];
   snprintf(query, sizeof(query),
            "device=%s&result=%s&baseline=%.0f&wake=%.0f&peak=%.0f&last=%.0f"
-           "&loudest=%.0f&settled=%lu",
+           "&loudest=%.0f&settled=%lu&trig=%d&trace=%s",
            kDeviceId, result, audio_in::baseline(), audio_in::wakeLevel(),
            audio_in::peakLevel(), audio_in::lastRms(), audio_in::loudestLevel(),
-           static_cast<unsigned long>(audio_in::settledMs()));
+           static_cast<unsigned long>(audio_in::settledMs()),
+           static_cast<int>(gTraceTrigger), trace);
   net::sendEvent(query);
 }
 
@@ -150,6 +194,9 @@ void serviceOta() {
 void startCapture(uint32_t guardMs = 600, bool strict = false) {
   audio_in::startCapture(guardMs, strict);
   gCaptureRunning = true;
+  // Every capture starts the diagnostic trace: a latch report is written from
+  // whichever path armed the microphone, the reply's tail or an announcement.
+  traceReset(millis());
 }
 
 void startListening(uint32_t now) {
@@ -347,6 +394,11 @@ void tick() {
           enter(State::kPaused, now);
           break;
         }
+        if (bus::night() && !gNightEnded) {
+          // Same rule after an announcement: at night the device goes quiet.
+          toIdle(now);
+          break;
+        }
         startCapture(350, true);  // strict after an announcement too
         gLatchStart = now;
         gFollowUp = true;
@@ -432,6 +484,12 @@ void tick() {
           gPlaybackDone = now;
         }
       } else if (now - gPlaybackDone >= kTailMs) {
+        if (bus::night() && !gNightEnded) {
+          // The child said good night. Nothing may keep listening after that:
+          // such a latch once ran on room noise for the rest of the evening.
+          toIdle(now);
+          break;
+        }
         // The amplifier has stopped but the speaker still rings for up to 1.4 s.
         // The microphone listens from here, so a child answering straight away
         // is heard, but the display keeps the answer's face until the ring has
@@ -442,9 +500,11 @@ void tick() {
           gTailCapture = true;
         }
         audio_in::poll();
+        traceSample(now);
         if (audio_in::triggered()) {
           gTailCapture = false;
           gFollowUp = true;
+          gTraceTrigger = static_cast<int16_t>(gTraceCount);
           ui::setState(ui::State::kListening);
           enter(State::kListening, now);
         } else if (audio_in::settled() ||
@@ -470,6 +530,7 @@ void tick() {
       ui::setProgress(1.0f - static_cast<float>(elapsed) / kLatchMs);
 
       audio_in::poll();
+      traceSample(now);
       if (elapsed < 1500) {
         if (elapsed % 250 < 20) {
           Serial.printf("  latch %4lu ms rms %5.0f\n",
@@ -484,6 +545,7 @@ void tick() {
       if (audio_in::triggered()) {
         Serial.printf("follow-up detected (floor %.0f, rms %.0f)\n",
                       audio_in::noiseFloor(), audio_in::lastRms());
+        gTraceTrigger = static_cast<int16_t>(gTraceCount);
         reportLatch("follow-up");
         ui::setState(ui::State::kListening);
         enter(State::kListening, now);

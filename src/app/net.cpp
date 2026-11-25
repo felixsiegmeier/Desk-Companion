@@ -481,7 +481,9 @@ bool sendEvent(const char* query) {
     return false;
   }
   gClient.setTimeout(kIoTimeoutMs);
-  char request[256];
+  // Room for the latch report: it carries a level trace of the follow-up
+  // window, which is the only way to see the microphone without the cable.
+  static char request[768];
   const int length = snprintf(request, sizeof(request),
                               "GET /device_event?%s HTTP/1.1\r\nHost: %s:%u\r\n"
                               "Connection: close\r\n\r\n",
