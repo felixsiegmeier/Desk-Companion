@@ -490,6 +490,15 @@ LIGHT_ACTIONS = (
     "angekommen", "nicht richtig", "immer noch",
 )
 
+# Matching on the whole word, not anywhere inside it. "mach" inside "gemacht"
+# turned the question "hast du das eben gemacht?" into a light order and made
+# the model re-issue the command instead of answering; "rot" inside "Brot" is
+# the same trap.
+_ORDER_WORDS = re.compile(
+    r"\b(" + "|".join(re.escape(word.strip()) for word in LIGHT_ACTIONS) + r")")
+_COLOUR_WORDS = re.compile(
+    r"\b(" + "|".join(re.escape(word.strip()) for word in LIGHT_COLOURS) + r")")
+
 
 def forced_tool(question: str) -> str:
     """Tells which tool a turn must call, or an empty string.
@@ -506,8 +515,7 @@ def forced_tool(question: str) -> str:
         str: ``set_light`` for a light order, ``""`` when no call is required.
     """
     lowered = " " + question.lower().strip() + " "
-    if any(colour in lowered for colour in LIGHT_COLOURS) and any(
-            action in lowered for action in LIGHT_ACTIONS):
+    if _COLOUR_WORDS.search(lowered) and _ORDER_WORDS.search(lowered):
         return "set_light"
     return "required" if any(hint in lowered for hint in ORDER_HINTS) else ""
 
@@ -902,11 +910,30 @@ class Spoken:
         self._pitch = pitch
         self._intro = intro or []
         self.parts: list[str] = []
+        self.actions: list[str] = []
 
     @property
     def text(self) -> str:
         """Returns the answer as spoken so far."""
         return " ".join(part for part in self.parts if part)
+
+    def _note_action(self, name: str, arguments: str, result: str) -> None:
+        """Records one tool call for the conversation history.
+
+        The session keeps only spoken text, so "hast du das eben gemacht?" was
+        answered from the model's own old sentences - and anything it did
+        silently was invisible. This note is what the model sees next turn.
+
+        Args:
+            name (str): Tool name.
+            arguments (str): The JSON arguments as the model sent them.
+            result (str): What the tool answered.
+        """
+        args = " ".join(arguments.split())
+        answer = " ".join(result.split())
+        if len(answer) > 70:
+            answer = answer[:69] + "…"
+        self.actions.append(f"{name}({args}) -> {answer}")
 
     @property
     def usage(self) -> dict:
@@ -1029,6 +1056,8 @@ class Spoken:
                                   "Sag das dem Kind ehrlich, kurz.")
                     turns.log_action(self._device, call["name"],
                                      call["arguments"] or "{}", result)
+                    self._note_action(call["name"], call["arguments"] or "{}",
+                                      result)
                     print(f"tool[{self._device}]: {call['name']} -> {result}",
                           flush=True)
                     messages.append({
@@ -1064,6 +1093,9 @@ class Plain:
         self._text = text
         self._voice = voice
         self._pitch = pitch
+        # A fixed sentence uses no tools; the attribute keeps Plain and Spoken
+        # interchangeable for the caller.
+        self.actions: list[str] = []
 
     @property
     def text(self) -> str:

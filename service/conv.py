@@ -136,11 +136,24 @@ def reset(device: str) -> None:
     _drop(device)
 
 
-def add(device: str, user_text: str, reply: str) -> None:
-    """Appends one exchange to the session and writes it to disk."""
+def add(device: str, user_text: str, reply: str, tool_note: str = "") -> None:
+    """Appends one exchange to the session and writes it to disk.
+
+    Args:
+        device (str): Device id.
+        user_text (str): What the child said.
+        reply (str): What the robot answered.
+        tool_note (str): The tools used in this turn, one per call. It is stored
+            as its own assistant message because the model has to see what it
+            did: the spoken text was the only record before, so anything done
+            silently was invisible next turn.
+    """
     session = _sessions[device]
     session["messages"].append({"role": "user", "content": user_text})
     session["messages"].append({"role": "assistant", "content": reply})
+    if tool_note:
+        session["messages"].append({"role": "assistant",
+                                    "content": f"[Werkzeug: {tool_note}]"})
     session["last"] = time.time()
     session["last_reply_at"] = time.time()
     _save(device)

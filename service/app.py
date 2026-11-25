@@ -551,6 +551,26 @@ async def run_turn(audio: bytes, voice: str, device: str,
                 system += (f"\n\n# Laufende Timer\n{lines}\n"
                            "Nenne einen Timer nur, wenn das Kind danach fragt. "
                            "Behaupte nie, es laufe keiner.")
+            # What is actually true about the device right now. Without it the
+            # model reconstructed the state from its own old sentences and told
+            # a child there was no timer while the ring was on the screen.
+            state = [f"Nachtmodus: {'an' if night_state.is_on(dev) else 'aus'}",
+                     f"Lautstaerke: {volume_state.step(dev)} von "
+                     f"{volume_state.MAX_STEP}"]
+            strip = lights.active(dev)
+            if strip:
+                names = ", ".join(mqtt.colour_name(rgb) for rgb in strip["table"])
+                rest = int(strip["expires"] - time.time())
+                state.insert(0, f"Deine Leiste: {names} mit "
+                                f"{int(strip['level'] * 100)} Prozent, noch "
+                                f"{max(0, rest)} Sekunden")
+            else:
+                state.insert(0, "Deine Leiste: keine eigene Farbe gesetzt")
+            system += ("\n\n# Dein Zustand\n"
+                       + "\n".join(f"- {line}" for line in state)
+                       + "\nDas ist der echte Zustand dieses Geraets. Nenne ihn "
+                         "nur, wenn das Kind danach fragt, und widersprich ihm "
+                         "nie.")
             try:
                 # A colour of its own, now and then. The model names the colour
                 # in its tag, the budget here decides whether it is honoured.
@@ -613,7 +633,8 @@ async def run_turn(audio: bytes, voice: str, device: str,
                     # A probe is a test question, not part of the child's
                     # conversation. Keep it out of the session as well as out
                     # of the memory log.
-                    conv.add(dev, transcript, text)
+                    conv.add(dev, transcript, text,
+                             tool_note="; ".join(spoken.actions))
                     # Played messages are done; the rest waits for a turn that
                     # actually passes them on.
                     for item in playable:

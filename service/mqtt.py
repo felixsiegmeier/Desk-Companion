@@ -93,6 +93,25 @@ def _client() -> mqtt.Client:
     return _shared
 
 
+def colour_name(rgb: tuple[int, int, int]) -> str:
+    """Returns the table name of an RGB triple, or its hex value.
+
+    The strip stores what it was set to as RGB; the model knows colours by
+    name, so a state line has to say "blau" and not "0,80,255".
+
+    Args:
+        rgb (tuple[int, int, int]): The three channels.
+
+    Returns:
+        str: A key of ``COLOURS``, or ``#rrggbb`` for a colour from the picker.
+    """
+    triple = tuple(int(value) for value in rgb)
+    for name, value in COLOURS.items():
+        if value == triple:
+            return name
+    return "#{:02x}{:02x}{:02x}".format(*triple)
+
+
 def _publish(topic: str, payload: str, retain: bool = False) -> bool:
     """Publishes one message over the shared client.
 
