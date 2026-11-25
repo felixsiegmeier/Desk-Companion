@@ -80,6 +80,7 @@ DISPLAY_MODULE_D = 5.4  #: with the tallest part on its back
 # to follow the LED row, not the board's centreline.
 PILL_W = 54.0  #: diffuser and visible bar, a hair inside the 54.5 LED row
 PILL_H = 4.6
+DIFFUSER_W = 54.6  #: the aperture's width, so the plate sits in it without a side gap
 PILL_Z = 12.0  #: centre of the LED row and of the bar
 LED_ROW_H = 5.0
 STRIP_W = 57.0
