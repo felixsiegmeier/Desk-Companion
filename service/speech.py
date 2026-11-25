@@ -903,6 +903,8 @@ class Spoken:
     async def _produce(self, queue: asyncio.Queue) -> None:
         """Synthesises every sentence, calls tools, then continues the answer."""
         prefix, deltas, ledger = self._prefix, self._deltas, self._ledger
+        # Every sentence the child has already heard in this turn, in order.
+        played: list[str] = []
         try:
             # Messages nobody heard are played as themselves, before the answer.
             for path in self._intro:
@@ -911,14 +913,34 @@ class Spoken:
                 await queue.put(silence(350))
             for round_index in range(MAX_ROUNDS):
                 said: list[str] = []
+                # A tool turn is two model rounds, and the second one often
+                # repeats what the first already said: "Gute Nacht, Nora.
+                # Schlaf gut." was played twice, and the same thing happened to
+                # a joke that was tagged with a colour. The repetition sits at
+                # the *front* of the round, so leading sentences that repeat
+                # what the child already heard are dropped. Everything after
+                # the first divergence is spoken normally.
+                repeat = 0
                 async for sentence in self._sentences(prefix, deltas):
+                    if (0 <= repeat < len(played)
+                            and _plain(sentence) == _plain(played[repeat])):
+                        repeat += 1
+                        continue
+                    repeat = -1
                     self.parts.append(sentence)
                     said.append(sentence)
+                    played.append(sentence)
                     async for block in _speak(sentence, self._voice, self._pitch):
                         await queue.put(block)
                     await queue.put(silence(pause_ms(sentence)))
 
                 calls = ledger.get("calls") or []
+                if calls:
+                    # A tool turn is two model rounds. Printing each round's text
+                    # is the only way to see which one repeated itself: a doubled
+                    # answer reached the child that way ("Gute Nacht" twice).
+                    print(f"speech: round {round_index}: {' '.join(said)!r}",
+                          flush=True)
                 if not calls or round_index == MAX_ROUNDS - 1:
                     break
 
@@ -1013,6 +1035,19 @@ async def _play_file(path: str) -> AsyncIterator[bytes]:
                 yield block
     except OSError as exc:
         print(f"speech: cannot play {path}: {exc}", flush=True)
+
+
+def _plain(text: str) -> str:
+    """Reduces a sentence to letters and digits, for repeat detection.
+
+    Args:
+        text (str): A sentence as the model wrote it.
+
+    Returns:
+        str: Lowercase text without punctuation or extra spaces.
+    """
+    return " ".join("".join(ch for ch in text.lower() if ch.isalnum() or ch == " ")
+                    .split())
 
 
 async def _speak(text: str, voice: str, pitch: str) -> AsyncIterator[bytes]:
