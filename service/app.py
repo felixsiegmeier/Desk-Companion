@@ -540,8 +540,18 @@ async def run_turn(audio: bytes, voice: str, device: str,
             # Exactly one outcome line per turn, whatever happened: a turn that
             # produced no text used to leave no trace at all.
             outcome = "ok" if text and sent > 44 else "empty"
+            # Cached prompt tokens make the cost visible: the persona prompt is
+            # cached when the marker is on, so "cache" should be near the prompt
+            # size after the first turn of a burst.
+            usage = getattr(spoken, "usage", {}) or {}
+            details = usage.get("prompt_tokens_details") or {}
+            cached = details.get("cached_tokens")
+            if cached is None:
+                cached = (usage.get("opencode", {})
+                          .get("tokens", {}).get("cache_read", 0))
             print(f"turn[{dev}]: {outcome} stt={t_stt:.2f}s "
-                  f"first={t_llm - t_stt:.2f}s audio_out={sent} B | "
+                  f"first={t_llm - t_stt:.2f}s audio_out={sent} B "
+                  f"in={usage.get('prompt_tokens', '?')} cache={cached} | "
                   f"{transcript!r} -> {text!r}", flush=True)
             if text:
                 turns.log(dev, transcript, text, probe=probe,
@@ -566,7 +576,8 @@ async def run_turn(audio: bytes, voice: str, device: str,
 @app.get("/device_event")
 async def device_event(device: str = "", result: str = "",
                        baseline: float = 0.0, wake: float = 0.0,
-                       peak: float = 0.0, last: float = 0.0) -> dict:
+                       peak: float = 0.0, last: float = 0.0,
+                       loudest: float = 0.0, settled: int = 0) -> dict:
     """Logs one event from the device, such as how a latch ended.
 
     Args:
@@ -577,13 +588,16 @@ async def device_event(device: str = "", result: str = "",
         wake (float): Start threshold of the latch, rms.
         peak (float): Loudest 1.5 s mean of the current turn, rms.
         last (float): Level of the last frame, rms.
+        loudest (float): Loudest frame of the latch, rms.
+        settled (int): Milliseconds until the reply's tail had settled.
 
     Returns:
         dict: ``{"ok": True}``.
     """
     dev = resolve_device(device)
     print(f"event[{dev}]: latch={result[:20]} baseline={baseline:.0f} "
-          f"wake={wake:.0f} peak={peak:.0f} last={last:.0f}", flush=True)
+          f"wake={wake:.0f} peak={peak:.0f} loudest={loudest:.0f} "
+          f"last={last:.0f} settled_ms={settled}", flush=True)
     return {"ok": True}
 
 

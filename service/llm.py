@@ -21,6 +21,56 @@ RETRIES = 2
 RETRY_DELAY_S = 0.5
 _RETRY_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout)
 
+# Prompt caching. The provider stores the cache and serves it back; the client
+# only marks which prefix is constant. The persona prompt is about 6.000 tokens
+# and repeats every turn, so the cache read price (a tenth of the input price)
+# applies instead of the full input price after the first turn of a burst.
+# Measured through the gateway: 0,064 ct per turn uncached, 0,008 ct cached.
+CACHE_MIN_CHARS = 4000  # below this a cache write costs more than it saves
+
+
+def cache_enabled() -> bool:
+    """Tells whether the prompt cache marker is sent.
+
+    Returns:
+        bool: True when ``LLM_PROMPT_CACHE`` says on, off, or (default) auto,
+        where auto enables it for a Claude destination. The gateway rejects the
+        marker for other destinations.
+    """
+    mode = os.environ.get("LLM_PROMPT_CACHE", "auto").strip().lower()
+    if mode in ("0", "off", "false", "no"):
+        return False
+    if mode in ("1", "on", "true", "yes"):
+        return True
+    return os.environ.get("LLM_MODEL", "").startswith("claude")
+
+
+def _apply_cache(messages: list[dict]) -> None:
+    """Marks the system prompt as a cacheable prefix, in place.
+
+    The breakpoint sits on the system message, so the persona prompt is cached
+    and the changing history after it is not. Only the first, long system
+    message is touched; the short prompts of summaries are left alone.
+
+    Args:
+        messages (list[dict]): Conversation messages, modified in place.
+    """
+    if not cache_enabled():
+        return
+    for message in messages:
+        if message.get("role") != "system":
+            continue
+        content = message.get("content")
+        if not isinstance(content, str) or len(content) < CACHE_MIN_CHARS:
+            return
+        message["content"] = [{
+            "type": "text",
+            "text": content,
+            "cache_control": {"type": "ephemeral"},
+        }]
+        return
+
+
 FALLBACK_SYSTEM = (
     "Du bist Roboter, ein kleiner freundlicher Schreibtischroboter. Antworte in "
     "hoechstens vier kurzen deutschen Saetzen."
@@ -56,6 +106,7 @@ def _body(messages: list[dict], max_tokens: int, temperature: float) -> dict:
     Returns:
         dict: JSON body for the chat-completions endpoint.
     """
+    _apply_cache(messages)
     body = {
         "model": os.environ.get("LLM_MODEL", "qwen3.8-flash"),
         "messages": messages,
@@ -156,7 +207,8 @@ async def stream_messages(
         max_tokens (int): Hard cap on the reply length.
         temperature (float): Sampling temperature.
         tools (list | None): Tool definitions in OpenAI format.
-        ledger (dict | None): Receives ``{"calls": [...]}`` after the stream.
+        ledger (dict | None): Receives ``{"calls": [...]}`` and the token
+            ``usage`` of the last round.
         force_tool (bool): Require a tool call; the model may not answer in prose.
 
     Yields:
@@ -169,8 +221,12 @@ async def stream_messages(
     body["stream"] = True
     if tools:
         body["tools"] = tools
-        if force_tool:
+        if force_tool == "required" or force_tool is True:
             body["tool_choice"] = "required"
+        elif isinstance(force_tool, str) and force_tool:
+            # A named tool: "set_light". "required" is the generic form above.
+            body["tool_choice"] = {"type": "function",
+                                   "function": {"name": force_tool}}
 
     calls: dict[int, dict] = {}
     yielded = False
@@ -196,6 +252,8 @@ async def stream_messages(
                             chunk = json.loads(data)
                         except json.JSONDecodeError:
                             continue
+                        if chunk.get("usage") and ledger is not None:
+                            ledger["usage"] = chunk["usage"]
                         choices = chunk.get("choices") or []
                         if not choices:
                             continue

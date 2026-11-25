@@ -74,7 +74,12 @@ TOOL_GUARD = (
     "Kind eine Weile vor einem schweigenden Geraet. Zaehlbar: genau ein Satz "
     "vorher, genau ein Satz nachher, keine Rueckfrage hinterher. Kein 'ja, mache "
     "ich' plus 'hab ich gemacht' plus 'ich melde mich'. Behaupte nie, du haettest etwas gesteuert, "
-    "wenn das Werkzeug nicht geantwortet hat."
+    "wenn das Werkzeug nicht geantwortet hat. "
+    "Nach einem Lichtbefehl antwortest du in einem kurzen Satz mit den Farben, "
+    "zum Beispiel 'Erledigt, links grün, rechts rot.' Keine Dauer nennen, es sei "
+    "denn das Kind fragt danach. Keine Rückfrage wie 'gefällt dir das?', kein "
+    "Wiederholen des Werkzeugergebnisses. Das Werkzeugergebnis ist für dich, "
+    "nicht zum Vorlesen."
 )
 
 WEEKDAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag",

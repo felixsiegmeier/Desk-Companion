@@ -455,11 +455,40 @@ ORDER_HINTS = (
 )
 
 
-def wants_tool(question: str) -> bool:
-    """Tells whether a turn is an order that needs a tool.
+LIGHT_COLOURS = (
+    "rot", "blau", "grün", "gruen", "gelb", "orange", "lila", "violett",
+    "pink", "rosa", "weiß", "weiss", "farb", "leiste",
+)
+LIGHT_ACTIONS = (
+    "mach", "zeig", "umkehr", "tausch", "stell", "schalt", "dreh", "wechsel",
+    "änder", "aender", "ändere", "nimm", "kannst du", "kannst du mir",
+    "angekommen", "nicht richtig", "immer noch",
+)
+
+
+def forced_tool(question: str) -> str:
+    """Tells which tool a turn must call, or an empty string.
 
     The model sometimes answers "done" in prose without calling anything. For
-    orders that is a lie the child notices, so the call is enforced.
+    orders that is a lie the child notices, so the call is enforced. Colour
+    requests were missed: "machen", "zeigen" and "tauschen" did not match the
+    order hints, so the strip was never changed.
+
+    Args:
+        question (str): What the child said.
+
+    Returns:
+        str: ``set_light`` for a light order, ``""`` when no call is required.
+    """
+    lowered = " " + question.lower().strip() + " "
+    if any(colour in lowered for colour in LIGHT_COLOURS) and any(
+            action in lowered for action in LIGHT_ACTIONS):
+        return "set_light"
+    return "required" if any(hint in lowered for hint in ORDER_HINTS) else ""
+
+
+def wants_tool(question: str) -> bool:
+    """Tells whether a turn is an order that needs a tool.
 
     Args:
         question (str): What the child said.
@@ -467,8 +496,7 @@ def wants_tool(question: str) -> bool:
     Returns:
         bool: True when a tool call should be required.
     """
-    lowered = " " + question.lower().strip() + " "
-    return any(hint in lowered for hint in ORDER_HINTS)
+    return bool(forced_tool(question))
 
 
 def answer_tokens(question: str) -> int:
@@ -814,6 +842,11 @@ class Spoken:
         """Returns the answer as spoken so far."""
         return " ".join(part for part in self.parts if part)
 
+    @property
+    def usage(self) -> dict:
+        """Returns the token usage of the last model round, if reported."""
+        return dict(self._ledger.get("usage") or {})
+
     async def _sentences(self, prefix: str, deltas) -> AsyncIterator[str]:
         """Yields complete sentences as the model writes them."""
         buffer = prefix
@@ -1031,7 +1064,7 @@ async def open_answer(user_text: str, history: list[dict], system: str,
     ledger: dict = {"calls": []}
     deltas = llm.stream_messages(messages, max_tokens=max_tokens, tools=TOOLS,
                                  ledger=ledger,
-                                 force_tool=wants_tool(user_text))
+                                 force_tool=forced_tool(user_text))
     emotion, prefix = await read_tag(deltas)
     return emotion, Spoken(prefix, deltas, ledger, messages, device, voice,
                            pitch, intro)
