@@ -95,8 +95,11 @@ void drawTimerRing(uint32_t now) {
     gTimerEnd = 0;
     return;
   }
+  // gTimerEnd counts in milliseconds and gTimerTotal in seconds: without the
+  // factor the sweep is a thousand times too wide, and the ring spins instead
+  // of running down - a flicker, seen on a real ten-minute timer.
   const float fraction = gTimerTotal > 0
-                             ? static_cast<float>(left) / gTimerTotal
+                             ? static_cast<float>(left) / (gTimerTotal * 1000.0f)
                              : 0.0f;
   constexpr int32_t kOuter = 118;
   canvas.drawArc(kCenter, kCenter, kOuter - 2, kOuter, 0,
