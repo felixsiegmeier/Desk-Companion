@@ -104,6 +104,34 @@ def pending(device: str) -> list[dict]:
                   key=lambda t: t["due"])
 
 
+def delete(device: str, query: str = "") -> list[dict]:
+    """Deletes timers of a device, all or the ones matching a query.
+
+    Reminders could be listed and deleted, timers could not: a child who asked
+    to stop a running timer got "das habe ich nicht gefunden" because the model
+    only had the reminder tools.
+
+    Args:
+        device (str): Device id.
+        query (str): Text fragment; empty deletes all of the device's timers.
+
+    Returns:
+        list[dict]: The timers that were removed.
+    """
+    wanted = query.strip().lower()
+    keep, removed = [], []
+    for item in _timers:
+        if item["device"] == device and (not wanted
+                                         or wanted in item["text"].lower()):
+            removed.append(item)
+        else:
+            keep.append(item)
+    if removed:
+        _timers[:] = keep
+        _save()
+    return removed
+
+
 async def _run() -> None:
     """Checks the due times and speaks what is due."""
     while True:

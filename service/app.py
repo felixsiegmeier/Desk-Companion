@@ -538,6 +538,19 @@ async def run_turn(audio: bytes, voice: str, device: str,
                 system += (f"\n\n# Wartende Meldungen\n{lines}\n"
                            "Sage am Ende der Antwort, was darin steht, nicht nur "
                            "dass etwas wartet.")
+            # The model had no way to know about a running timer and told the
+            # child there was none while the ring was on the screen. Reminders
+            # could be listed, timers not.
+            running = timers.pending(dev)
+            if running:
+                clock = time.time()
+                lines = "; ".join(
+                    f"noch {int(max(0, item['due'] - clock)) // 60} Minuten "
+                    f"{int(max(0, item['due'] - clock)) % 60} Sekunden: "
+                    f"{item['text']}" for item in running)
+                system += (f"\n\n# Laufende Timer\n{lines}\n"
+                           "Nenne einen Timer nur, wenn das Kind danach fragt. "
+                           "Behaupte nie, es laufe keiner.")
             try:
                 # A colour of its own, now and then. The model names the colour
                 # in its tag, the budget here decides whether it is honoured.

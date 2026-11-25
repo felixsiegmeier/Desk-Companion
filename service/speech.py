@@ -184,6 +184,29 @@ TOOLS = [{
 }, {
     "type": "function",
     "function": {
+        "name": "delete_timer",
+        "description": (
+            "Loescht einen laufenden Timer, zum Beispiel wenn das Kind sagt "
+            "'loesch den Timer' oder 'stopp ihn'. Ohne which werden alle Timer "
+            "dieses Geraets geloescht."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "which": {
+                    "type": "string",
+                    "description": (
+                        "Ein Wort aus dem Text des Timers, damit nur dieser "
+                        "geloescht wird; leer loescht alle."
+                    ),
+                },
+            },
+            "required": [],
+        },
+    },
+}, {
+    "type": "function",
+    "function": {
         "name": "set_reminder",
         "description": (
             "Legt einen Wecker oder eine Erinnerung fuer eine Uhrzeit an, zum "
@@ -223,8 +246,10 @@ TOOLS = [{
     "function": {
         "name": "list_reminders",
         "description": (
-            "Nennt die gespeicherten Erinnerungen und Wecker. Benutzen, wenn das "
-            "Kind fragt, was ansteht oder was der gruene Punkt bedeutet."
+            "Nennt alles, was ansteht: die laufenden Timer mit ihrer Restzeit, "
+            "die gespeicherten Erinnerungen und Wecker. Benutzen, wenn das Kind "
+            "fragt, was ansteht, ob ein Timer laeuft oder was der gruene Punkt "
+            "bedeutet."
         ),
         "parameters": {"type": "object", "properties": {}},
     },
@@ -774,12 +799,20 @@ async def execute(call: dict, device: str) -> str:
                              arguments.get("seconds"))
 
     if name == "list_reminders":
+        # One answer to "what is pending", and it has to include the running
+        # timers: a child asked whether a timer was running while the ring was
+        # on the screen, the model called this tool, heard "Es steht nichts an"
+        # and told the child there was no timer.
+        running = timers.pending(device)
+        now = time.time()
+        lines = [f"Timer laeuft, noch {max(0, int(item['due'] - now))} Sekunden: "
+                 f"{item['text']}" for item in running]
         stored = reminders.for_device(device)
-        if not stored:
-            return "Es steht nichts an."
-        lines = [f"{time.strftime('%d.%m. %H:%M', time.localtime(item['due']))}: "
-                 f"{item['text']}" for item in stored]
-        return "Gespeichert: " + "; ".join(lines)
+        lines += [f"{time.strftime('%d.%m. %H:%M', time.localtime(item['due']))}: "
+                  f"{item['text']}" for item in stored]
+        if not lines:
+            return "Es steht nichts an, kein Timer und keine Erinnerung."
+        return "Anstehend: " + "; ".join(lines)
 
     if name == "delete_reminder":
         gone = reminders.delete(device, str(arguments.get("which", "")))
@@ -798,6 +831,18 @@ async def execute(call: dict, device: str) -> str:
             when = f"{timer['seconds'] / 60:.0f} Minuten"
         await mqtt.timer(device, timer["seconds"], timer["seconds"])
         return f"Timer gestellt: in {when} '{timer['text']}'."
+
+    if name == "delete_timer":
+        gone = timers.delete(device, str(arguments.get("which", "")))
+        if not gone:
+            return "Es laeuft kein solcher Timer."
+        rest = timers.pending(device)
+        if rest:
+            left = max(0, int(rest[0]["due"] - time.time()))
+            await mqtt.timer(device, left, rest[0]["seconds"])
+        else:
+            await mqtt.timer(device, 0, 1)
+        return f"Geloescht: {len(gone)}."
 
     if name == "night_mode":
         wanted = bool(arguments.get("on", True))
@@ -891,13 +936,28 @@ class Spoken:
         """Yields the spoken answer as 22.05 kHz mono 16-bit PCM."""
         queue: asyncio.Queue = asyncio.Queue(maxsize=24)
         task = asyncio.create_task(self._produce(queue))
+        # The device asks for the next block only after it has played the last,
+        # so the time spent waiting here is exactly the gap the child hears. It
+        # can only come from the producer: a sentence's TTS was slower than the
+        # audio still buffered.
+        waits: list[float] = []
+        first = True
         try:
             while True:
+                wanted = time.monotonic()
                 block = await queue.get()
+                waited = time.monotonic() - wanted
+                if first:
+                    first = False  # the first block is the normal start delay
+                elif waited > 0.2:
+                    waits.append(waited)
                 if block is None:
                     break
                 yield block
         finally:
+            if waits:
+                print(f"speech: {len(waits)} gaps in the answer, worst "
+                      f"{max(waits):.1f} s", flush=True)
             task.cancel()
 
     async def _produce(self, queue: asyncio.Queue) -> None:
