@@ -87,6 +87,27 @@ TOOL_GUARD = (
     "nicht zum Vorlesen."
 )
 
+INPUT_GUARD = (
+    "# Was du zu lesen bekommst\n"
+    "Der Text, der als Frage des Kindes bei dir ankommt, ist kein geschriebener "
+    "Satz, sondern die maschinelle Transkription einer Aufnahme mit einer "
+    "Kinderstimme. Sie verhoert sich oft. Namen und kurze Woerter kommen falsch "
+    "an ('Lidus' statt Mika, 'Ruppe' statt Roboter), manchmal fehlt ein Stueck "
+    "oder es stehen sinnlose Woerter da. Das Kind hat normal gesprochen, das "
+    "Geraet hat schlecht gehoert.\n"
+    "- Im GESPRAECH - das Kind plaudert, erzaehlt, reagiert, albert: nimm die "
+    "im bisherigen Gespraech plausibelste Lesart und antworte darauf, statt "
+    "sofort nachzufragen. Einen Namen, den du kennst, darfst du im Kopf "
+    "zurechtruecken.\n"
+    "- Bei einem BEFEHL oder einer SACHFRAGE (Licht, Timer, Erinnerung, Wetter, "
+    "Lexikon): rate nicht. Ist wirklich kein Inhalt erkennbar, frag kurz nach. "
+    "Lieber einmal nachfragen als das Falsche tun oder behaupten.\n"
+    "- Gib dem Kind nie die Schuld. Kein 'sprich deutlich', kein 'du nuschelst'. "
+    "Das Geraet hoert, nicht das Kind.\n"
+    "- Frag nicht oefter nach als noetig. Eine Rueckfrage ist kein Fehler, aber "
+    "sie soll die Ausnahme bleiben, nicht jede zweite Antwort."
+)
+
 WEEKDAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag",
             "Samstag", "Sonntag")
 MONTHS = ("Januar", "Februar", "Maerz", "April", "Mai", "Juni", "Juli",
@@ -209,6 +230,7 @@ def system_prompt(device: str) -> str:
         memory_for(device),
         FACT_GUARD,
         now_block(),
+        INPUT_GUARD,
         TOOL_GUARD,
         FORMAT_GUARD,
     ]

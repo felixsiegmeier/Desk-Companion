@@ -494,6 +494,13 @@ async def run_turn(audio: bytes, voice: str, device: str,
     try:
         await prepare(dev)
         transcript = await stt.transcribe(audio)
+        # Whisper continues its own hint on unclear audio, so the vocabulary can
+        # come back as the transcript. That is the prompt, not the child; drop
+        # it before any tool can act on it.
+        if transcript and stt.is_hint_echo(transcript):
+            print(f"turn[{dev}]: transcript was the decoder hint, ignored | "
+                  f"{transcript!r}", flush=True)
+            transcript = ""
         t_stt = time.monotonic() - started
         # An explicit "not for you" or "stop" ends the turn before the model
         # runs, so no tool can fire and the device goes straight back to idle.
