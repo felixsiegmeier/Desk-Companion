@@ -84,6 +84,15 @@ bool fetchPhrase(const char* path, int16_t* buffer, size_t maxFrames,
 bool aborted();
 
 /**
+ * Tells whether the server asked the device to stop following up.
+ *
+ * The service sets ``X-Listen: stop`` when the last answers made no sense in a
+ * row, the signature of speech from another room. The answer is still played;
+ * afterwards the device goes idle instead of arming another latch.
+ */
+bool listenStop();
+
+/**
  * Reports one event to the server as a GET with a query string.
  *
  * Fire and forget: the reply is not read, and a failure only costs the log line.

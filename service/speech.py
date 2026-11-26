@@ -44,7 +44,9 @@ SAMPLE_RATE = 22050
 TTS_RATE = os.environ.get("TTS_RATE", "+10%")
 SOX = "/usr/bin/sox"
 
-# Must match ui::Emotion in the firmware. Unknown tags fall back to neutral.
+# Must match ui::Emotion in the firmware, except "unklar": it is service-only,
+# a signal for the patience counter, and the firmware falls back to neutral,
+# which is the face it should wear anyway.
 EMOTIONS = (
     "neutral",
     "freude",
@@ -53,6 +55,7 @@ EMOTIONS = (
     "nachdenklich",
     "traurig",
     "frech",
+    "unklar",
 )
 
 TOOLS = [{

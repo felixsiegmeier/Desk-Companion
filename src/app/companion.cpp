@@ -25,6 +25,11 @@ constexpr uint32_t kTailMs = 300;
 constexpr uint32_t kTailWaitMs = 2200;
 // Assume the amplifier is still settling; the VAD stays blind for this long.
 constexpr uint32_t kLatchGuardMs = 350;
+// How many hands-free turns the latch may chain after one button press. A
+// family talking in the next room with the door open kept the robot answering
+// for six turns in a row; four is a real conversation and still a bound. A
+// button press resets it.
+constexpr uint8_t kMaxFollowUps = 4;
 // Placeholder for the network round trip until the HTTP client exists.
 // Small pause before the blocking HTTP call so the LED switches visibly.
 constexpr uint32_t kThinkingMs = 150;
@@ -75,6 +80,8 @@ bool gNightEnded = false;
 // True when this turn started from the latch or an announcement, not from a
 // fresh button press. The service keeps night mode on for such a turn.
 bool gFollowUp = false;
+// Follow-up turns chained since the last button press, against kMaxFollowUps.
+uint8_t gFollowUps = 0;
 
 // Level trace of the tail-and-latch window, reported with the latch outcome.
 // The enclosure is closed, there is no serial port any more, so the device has
@@ -235,6 +242,7 @@ void handlePress(uint32_t now) {
   // Any interaction ends the night: the child is awake again.
   gNightEnded = true;
   gFollowUp = false;
+  gFollowUps = 0;  // a button press starts a fresh hands-free budget
 
   if (gState == State::kPaused) {
     // Switched off: answer with the stored sentence, never open the mic.
@@ -402,6 +410,7 @@ void tick() {
         startCapture(350, true);  // strict after an announcement too
         gLatchStart = now;
         gFollowUp = true;
+        gFollowUps = 0;  // an announcement is a fresh interaction
         ui::setState(ui::State::kLatch);
         ui::setProgress(1.0f);
         enter(State::kLatch, now);
@@ -490,6 +499,17 @@ void tick() {
           toIdle(now);
           break;
         }
+        // Stop following up once the hands-free budget is spent, or when the
+        // service reports that the last answers made no sense - the signature
+        // of a family talking in the next room. The button starts a fresh
+        // budget, so the child is never locked out.
+        if (gFollowUps >= kMaxFollowUps || net::listenStop()) {
+          Serial.printf("follow-ups done (%u%s), idle\n",
+                        static_cast<unsigned>(gFollowUps),
+                        net::listenStop() ? ", listen stop" : "");
+          toIdle(now);
+          break;
+        }
         // The amplifier has stopped but the speaker still rings for up to 1.4 s.
         // The microphone listens from here, so a child answering straight away
         // is heard, but the display keeps the answer's face until the ring has
@@ -504,6 +524,7 @@ void tick() {
         if (audio_in::triggered()) {
           gTailCapture = false;
           gFollowUp = true;
+          ++gFollowUps;
           gTraceTrigger = static_cast<int16_t>(gTraceCount);
           ui::setState(ui::State::kListening);
           enter(State::kListening, now);
@@ -547,6 +568,7 @@ void tick() {
                       audio_in::noiseFloor(), audio_in::lastRms());
         gTraceTrigger = static_cast<int16_t>(gTraceCount);
         reportLatch("follow-up");
+        ++gFollowUps;
         ui::setState(ui::State::kListening);
         enter(State::kListening, now);
       }

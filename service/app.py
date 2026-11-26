@@ -31,6 +31,7 @@ import mqtt
 import mood
 import night as night_state
 import notices
+import patience
 import paused as pause_state
 import prompting
 import volume as volume_state
@@ -649,8 +650,25 @@ async def run_turn(audio: bytes, voice: str, device: str,
                     notices.deliver(dev, text)
                     await mqtt.notice(dev, notices.count(dev))
 
+    # Two turns in a row that had to ask back mean nobody is talking to the
+    # robot: speech from the next room reaches the latch as word salad, and
+    # every answer used to re-arm it. Tell the device to stop following up; the
+    # button still wakes it. A button press starts a fresh count.
+    if not follow_up:
+        patience.reset(dev)
+    if not transcript or emotion == "unklar":
+        exhausted = patience.note_unclear(dev)
+    else:
+        patience.reset(dev)
+        exhausted = False
+    headers = {"X-Emotion": emotion}
+    if exhausted:
+        print(f"turn[{dev}]: patience spent after {patience.streak(dev)} "
+              f"unclear turns, no more follow-up", flush=True)
+        headers["X-Listen"] = "stop"
+
     return StreamingResponse(body(), media_type="audio/wav",
-                             headers={"X-Emotion": emotion})
+                             headers=headers)
 
 
 @app.get("/device_event")

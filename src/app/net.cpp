@@ -31,6 +31,10 @@ uint32_t gReplyRate = 22050;
 bool gStreaming = false;
 bool gAborted = false;
 char gEmotion[16] = {};
+// The service sets X-Listen: stop when the last answers made no sense - a
+// family talking in the next room reaches the latch as word salad. The device
+// then finishes this answer and goes idle instead of arming another latch.
+bool gListenStop = false;
 
 /** Writes a small WAV header with the real payload length. */
 void writeWavHeader(uint8_t* out, size_t pcmBytes, uint32_t rate) {
@@ -148,6 +152,10 @@ bool readResponseHeaders() {
       buf[len] = 0;
       readHeader(reinterpret_cast<const char*>(buf), "x-emotion",
                  gEmotion, sizeof(gEmotion));
+      char listen[12] = {};
+      gListenStop = readHeader(reinterpret_cast<const char*>(buf), "x-listen",
+                               listen, sizeof(listen)) &&
+                    strcasecmp(listen, "stop") == 0;
       return true;
     }
   }
@@ -293,6 +301,7 @@ void maintain(uint32_t now) { connectWifi(now); }
 bool startTurn(const int16_t* pcm, size_t count, uint32_t rate,
                bool followUp) {
   gAborted = false;
+  gListenStop = false;
   if (!wifiConnected()) {
     const uint32_t deadline = millis() + kWaitWifiMs;
     Serial.println("http: waiting for wifi");
@@ -472,6 +481,8 @@ uint32_t replyRate() { return gReplyRate; }
 const char* emotion() { return gEmotion; }
 
 bool aborted() { return gAborted; }
+
+bool listenStop() { return gListenStop; }
 
 bool sendEvent(const char* query) {
   if (!wifiConnected() && !connectWifi(millis())) {
