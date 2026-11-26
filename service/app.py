@@ -629,9 +629,15 @@ async def run_turn(audio: bytes, voice: str, device: str,
             if cached is None:
                 cached = (usage.get("opencode", {})
                           .get("tokens", {}).get("cache_read", 0))
+            # "finish=length" means the model hit its token cap: the answer was
+            # cut, and the tail was dropped rather than spoken. Without this the
+            # only symptom was a reply ending in a half word.
+            finish = getattr(spoken, "finish_reason", "") or ""
             print(f"turn[{dev}]: {outcome} stt={t_stt:.2f}s "
                   f"first={t_llm - t_stt:.2f}s audio_out={sent} B "
-                  f"in={usage.get('prompt_tokens', '?')} cache={cached} | "
+                  f"in={usage.get('prompt_tokens', '?')} "
+                  f"out={usage.get('completion_tokens', '?')} cache={cached} "
+                  f"finish={finish or '?'} | "
                   f"{transcript!r} -> {text!r}", flush=True)
             if text:
                 turns.log(dev, transcript, text, probe=probe,

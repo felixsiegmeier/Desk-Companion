@@ -455,15 +455,18 @@ MIN_SENTENCE = 28   # below this, merge with the next sentence
 MAX_SENTENCE = 220  # no punctuation for this long: cut at a comma or space
 MAX_TAG = 24        # a tag longer than this is not a tag
 MAX_ROUNDS = 2      # one tool round; a second would just add latency
-# Roughly 400 characters of German. The persona asks for two to four sentences;
-# without a hard cap the model wrote 300-400 characters, which is 20 seconds of
-# audio and feels slow even when the answer arrives quickly.
+# The persona asks for at most 240 characters (500 for a story); that is what
+# keeps answers brief. This cap is only the safety net, and it has to sit
+# clearly *above* the persona's ask: a token is worth far fewer characters than
+# it looks in German, so 140 tokens ran out near the persona's own 240-char
+# line and cut the model off mid-word. Eleven logged answers ended in a half
+# word ("... kommun", "... gar n"); all of them were long ones.
 # A tool call counts as output too: with 90 tokens the JSON was cut off mid
 # field, which looked like the model refusing to set a timer.
-MAX_ANSWER_TOKENS = 140
-# A story or an explanation may run longer. Everything else stays short: the
-# cap is a safety net, the persona is what keeps answers brief.
-LONG_ANSWER_TOKENS = 260
+MAX_ANSWER_TOKENS = 240
+# A story or an explanation may run longer; the persona allows 500 characters
+# there, so this net goes well above it.
+LONG_ANSWER_TOKENS = 500
 LONG_HINTS = ("erzaehl", "erzähl", "geschichte", "erklar", "erklär", "warum",
               "erzaehlung", "marchen", "märchen")
 
@@ -892,6 +895,7 @@ class Spoken:
 
     def __init__(self, prefix: str, deltas, ledger: dict, messages: list[dict],
                  device: str, voice: str, pitch: str,
+                 max_tokens: int = MAX_ANSWER_TOKENS,
                  intro: list[str] | None = None) -> None:
         """Stores the start of the answer and the open model stream.
 
@@ -903,6 +907,10 @@ class Spoken:
             device (str): Device id.
             voice (str): Edge voice name.
             pitch (str): Pitch offset such as ``+30Hz``.
+            max_tokens (int): The answer budget, reused for the round after a
+                tool call so both rounds share the same cap.
+            intro (list[str] | None): Stored recordings to play before the
+                answer.
         """
         self._prefix = prefix
         self._deltas = deltas
@@ -911,7 +919,10 @@ class Spoken:
         self._device = device
         self._voice = voice
         self._pitch = pitch
+        self._max_tokens = max_tokens
         self._intro = intro or []
+        # Why the last model round stopped, for the log and the tail-drop.
+        self._finish = ""
         self.parts: list[str] = []
         self.actions: list[str] = []
 
@@ -943,8 +954,32 @@ class Spoken:
         """Returns the token usage of the last model round, if reported."""
         return dict(self._ledger.get("usage") or {})
 
-    async def _sentences(self, prefix: str, deltas) -> AsyncIterator[str]:
-        """Yields complete sentences as the model writes them."""
+    @property
+    def finish_reason(self) -> str:
+        """Returns why the last model round stopped, or an empty string.
+
+        ``"length"`` means the model was cut off by its token cap. The caller
+        logs it, and ``_sentences`` uses it to drop the cut-off tail.
+        """
+        return self._finish
+
+    async def _sentences(self, prefix: str, deltas,
+                         ledger: dict) -> AsyncIterator[str]:
+        """Yields complete sentences as the model writes them.
+
+        The tail left when the stream ends is spoken too - unless the model was
+        cut off by its token cap (``finish_reason == "length"``). Then that tail
+        is half a word; it is dropped instead of spoken, because a chopped-off
+        word sounds like a broken device and the meaning is lost anyway.
+
+        Args:
+            prefix (str): Text already read from the stream, tag removed.
+            deltas: Async iterator of model text pieces.
+            ledger (dict): Carries the stream's ``finish_reason``.
+
+        Yields:
+            str: One complete sentence at a time.
+        """
         buffer = prefix
         while True:
             cut = sentence_end(buffer)
@@ -959,7 +994,7 @@ class Spoken:
             except StopAsyncIteration:
                 break
         rest = strip_tags(buffer)
-        if rest:
+        if rest and ledger.get("finish_reason") != "length":
             yield rest
 
     async def pcm(self) -> AsyncIterator[bytes]:
@@ -1011,7 +1046,7 @@ class Spoken:
                 # what the child already heard are dropped. Everything after
                 # the first divergence is spoken normally.
                 repeat = 0
-                async for sentence in self._sentences(prefix, deltas):
+                async for sentence in self._sentences(prefix, deltas, ledger):
                     if (0 <= repeat < len(played)
                             and _plain(sentence) == _plain(played[repeat])):
                         repeat += 1
@@ -1024,6 +1059,8 @@ class Spoken:
                         await queue.put(block)
                     await queue.put(silence(pause_ms(sentence)))
 
+                # Why this round stopped, before the ledger is replaced below.
+                self._finish = str(ledger.get("finish_reason") or "")
                 calls = ledger.get("calls") or []
                 if calls:
                     # A tool turn is two model rounds. Printing each round's text
@@ -1070,7 +1107,9 @@ class Spoken:
                     })
 
                 ledger = {"calls": []}
-                deltas = llm.stream_messages(messages, tools=TOOLS, ledger=ledger)
+                deltas = llm.stream_messages(messages,
+                                             max_tokens=self._max_tokens,
+                                             tools=TOOLS, ledger=ledger)
                 _, _, prefix = await read_tag(deltas)
         except Exception as exc:  # noqa: BLE001 - one bad sentence must not kill the turn
             print(f"speech: {exc}", flush=True)
@@ -1096,9 +1135,10 @@ class Plain:
         self._text = text
         self._voice = voice
         self._pitch = pitch
-        # A fixed sentence uses no tools; the attribute keeps Plain and Spoken
-        # interchangeable for the caller.
+        # A fixed sentence uses no tools and no model round; the attributes keep
+        # Plain and Spoken interchangeable for the caller.
         self.actions: list[str] = []
+        self.finish_reason = ""
 
     @property
     def text(self) -> str:
@@ -1220,4 +1260,4 @@ async def open_answer(user_text: str, history: list[dict], system: str,
                                  force_tool=forced_tool(user_text))
     emotion, colour, prefix = await read_tag(deltas)
     return emotion, colour, Spoken(prefix, deltas, ledger, messages, device,
-                                   voice, pitch, intro)
+                                   voice, pitch, max_tokens, intro)

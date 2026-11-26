@@ -207,8 +207,8 @@ async def stream_messages(
         max_tokens (int): Hard cap on the reply length.
         temperature (float): Sampling temperature.
         tools (list | None): Tool definitions in OpenAI format.
-        ledger (dict | None): Receives ``{"calls": [...]}`` and the token
-            ``usage`` of the last round.
+        ledger (dict | None): Receives ``{"calls": [...]}``, the token
+            ``usage`` and the ``finish_reason`` of the last round.
         force_tool (bool): Require a tool call; the model may not answer in prose.
 
     Yields:
@@ -257,6 +257,11 @@ async def stream_messages(
                         choices = chunk.get("choices") or []
                         if not choices:
                             continue
+                        # "length" here means the model hit its token cap; the
+                        # caller drops the cut-off tail instead of speaking it.
+                        reason = choices[0].get("finish_reason")
+                        if reason and ledger is not None:
+                            ledger["finish_reason"] = reason
                         delta = choices[0].get("delta") or {}
                         for call in delta.get("tool_calls") or []:
                             entry = calls.setdefault(
