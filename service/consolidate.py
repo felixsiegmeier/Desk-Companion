@@ -35,6 +35,9 @@ Regeln:
   auch nicht als "glaubt" oder "weiss". Beides laesst den Roboter denselben Fakt
   beim naechsten Mal wiederholen. Ein Interesse des Kindes darf bleiben
   ("interessiert sich fuer Tiere"), aber ohne die Beispiele des Roboters.
+- Achte darauf, wer spricht. Sagt jemand "hier spricht Mika" oder "hier ist
+  Papa/Mama", dann gehoert das Gesagte dieser Person, nicht dem Kind. Schreibe
+  nur Fakten ueber das Kind, die das Kind selbst gesagt hat.
 - Nichts wiederholen, was schon in der festen Familienbeschreibung steht.
 - Weglassen, was nicht mehr gilt oder widersprochen wurde (Reise vorbei,
   Hund gestorben, Vorliebe geaendert).
