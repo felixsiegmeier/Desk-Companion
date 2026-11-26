@@ -30,6 +30,11 @@ Regeln:
   Veraenderungen in der Familie.
 - Nichts ueber den Roboter selbst (Name, Aussehen, Regeln, Charakter). Das steht
   in der Persona und ist keine Erinnerung.
+- Nichts, was der Roboter selbst gesagt, erklaert oder erzaehlt hat, und kein
+  Weltwissen, das das Kind nur wiederholt hat (Tiere, Weltall, Geschichte) -
+  auch nicht als "glaubt" oder "weiss". Beides laesst den Roboter denselben Fakt
+  beim naechsten Mal wiederholen. Ein Interesse des Kindes darf bleiben
+  ("interessiert sich fuer Tiere"), aber ohne die Beispiele des Roboters.
 - Nichts wiederholen, was schon in der festen Familienbeschreibung steht.
 - Weglassen, was nicht mehr gilt oder widersprochen wurde (Reise vorbei,
   Hund gestorben, Vorliebe geaendert).
@@ -50,6 +55,8 @@ Regeln:
 - Nichts, was nur ein Kind betrifft. Das gehoert in dessen eigenes Gedaechtnis.
 - Nichts ueber den Roboter selbst und nichts, was schon in der festen
   Familienbeschreibung steht.
+- Nichts, was ein Roboter erklaert oder erzaehlt hat. Nur was die Familie selbst
+  gesagt, getan oder vorhat.
 - Veraltetes oder Widersprochenes weglassen.
 - Jeder Punkt endet mit dem Datum in Klammern.
 - Hoechstens {limit} Punkte.
@@ -98,12 +105,18 @@ def transcript_of(records: list[dict]) -> str:
 def write_memory(path: Path, header: str, body: str) -> None:
     """Writes a memory file atomically.
 
+    The model is told not to emit a heading, but it sometimes does; leading
+    markdown headings are stripped so ``write_memory`` stays the only source of
+    the file's heading and a doubled one cannot accumulate night over night.
+
     Args:
         path (Path): Destination file.
         header (str): Markdown heading.
         body (str): Bullet list produced by the model.
     """
-    text = f"{header}\n\n{body.strip()}\n"
+    lines = [line for line in body.strip().splitlines()
+             if not line.lstrip().startswith("#")]
+    text = f"{header}\n\n" + "\n".join(lines).strip() + "\n"
     tmp = path.with_suffix(".tmp")
     tmp.write_text(text, encoding="utf-8")
     tmp.replace(path)
