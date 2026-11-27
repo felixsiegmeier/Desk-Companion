@@ -1,5 +1,7 @@
 #include "audio_out.h"
 
+#include "devlog.h"
+
 #include <driver/i2s_std.h>
 #include <math.h>
 
@@ -58,7 +60,7 @@ bool applyRate(uint32_t rate) {
   }
   i2s_std_clk_config_t clk = I2S_STD_CLK_DEFAULT_CONFIG(rate);
   if (i2s_channel_reconfig_std_clock(gTx, &clk) != ESP_OK) {
-    Serial.printf("i2s: cannot set %u Hz\n", static_cast<unsigned>(rate));
+    Log.printf("i2s: cannot set %u Hz\n", static_cast<unsigned>(rate));
     return false;
   }
   gCurrentRate = rate;

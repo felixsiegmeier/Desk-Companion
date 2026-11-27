@@ -1,5 +1,7 @@
 #include "net.h"
 
+#include "devlog.h"
+
 #include <WiFi.h>
 #include <WiFiClient.h>
 #include <strings.h>
@@ -67,7 +69,7 @@ bool connectWifi(uint32_t now) {
     if (gConnecting) {
       gConnecting = false;
       gWifi = true;
-      Serial.printf("wifi: %s\n", WiFi.localIP().toString().c_str());
+      Log.printf("wifi: %s\n", WiFi.localIP().toString().c_str());
     }
     return true;
   }
@@ -75,7 +77,7 @@ bool connectWifi(uint32_t now) {
     if (now - gAttemptStart > kWifiTimeoutMs) {
       gConnecting = false;
       gWifi = false;
-      Serial.println("wifi: timeout, retrying later");
+      Log.println("wifi: timeout, retrying later");
     }
     return false;
   }
@@ -86,7 +88,7 @@ bool connectWifi(uint32_t now) {
   gAttemptStart = now;
   gConnecting = true;
   gWifi = false;
-  Serial.printf("wifi: connecting to %s\n", kWifiSsid);
+  Log.printf("wifi: connecting to %s\n", kWifiSsid);
   WiFi.mode(WIFI_STA);
   // Modem sleep made the link answer in 12 to 122 ms with heavy jitter, which
   // stalls the streamed reply; without it the same ping is a few milliseconds.
@@ -146,7 +148,7 @@ bool readResponseHeaders() {
       }
       if (memcmp(buf, "HTTP/1.1 200", 12) != 0 &&
           memcmp(buf, "HTTP/1.0 200", 12) != 0) {
-        Serial.printf("http: %.40s\n", reinterpret_cast<char*>(buf));
+        Log.printf("http: %.40s\n", reinterpret_cast<char*>(buf));
         return false;
       }
       buf[len] = 0;
@@ -159,7 +161,7 @@ bool readResponseHeaders() {
       return true;
     }
   }
-  Serial.println("http: header timeout");
+  Log.println("http: header timeout");
   return false;
 }
 
@@ -277,11 +279,11 @@ bool readReplyWavHeader() {
     got += static_cast<size_t>(n);
   }
   if (got < sizeof(wav) || memcmp(wav, "RIFF", 4) != 0) {
-    Serial.println("wav: bad header");
+    Log.println("wav: bad header");
     return false;
   }
   memcpy(&gReplyRate, wav + 24, 4);
-  Serial.printf("wav: reply at %u Hz\n", static_cast<unsigned>(gReplyRate));
+  Log.printf("wav: reply at %u Hz\n", static_cast<unsigned>(gReplyRate));
   return true;
 }
 
@@ -304,23 +306,23 @@ bool startTurn(const int16_t* pcm, size_t count, uint32_t rate,
   gListenStop = false;
   if (!wifiConnected()) {
     const uint32_t deadline = millis() + kWaitWifiMs;
-    Serial.println("http: waiting for wifi");
+    Log.println("http: waiting for wifi");
     while (!wifiConnected() && static_cast<int32_t>(deadline - millis()) > 0) {
       connectWifi(millis());
       delay(50);
     }
   }
   if (!wifiConnected()) {
-    Serial.println("http: no wifi");
+    Log.println("http: no wifi");
     return false;
   }
   endTurn();
 
   if (followUp) {
-    Serial.println("http: follow-up turn");
+    Log.println("http: follow-up turn");
   }
   if (!gClient.connect(kServerHost, kServerPort, kConnectTimeoutMs)) {
-    Serial.println("http: connect failed");
+    Log.println("http: connect failed");
     return false;
   }
   gClient.setTimeout(kIoTimeoutMs);
@@ -349,7 +351,7 @@ bool startTurn(const int16_t* pcm, size_t count, uint32_t rate,
                              : kSendChunkBytes;
     const size_t written = gClient.write(raw + sent, chunk);
     if (written == 0) {
-      Serial.println("http: send stalled");
+      Log.println("http: send stalled");
       endTurn();
       return false;
     }
@@ -428,7 +430,7 @@ bool startSay(const char* ident) {
   endTurn();
 
   if (!gClient.connect(kServerHost, kServerPort, kConnectTimeoutMs)) {
-    Serial.println("say: connect failed");
+    Log.println("say: connect failed");
     return false;
   }
   gClient.setTimeout(kIoTimeoutMs);

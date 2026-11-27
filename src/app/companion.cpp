@@ -1,5 +1,7 @@
 #include "companion.h"
 
+#include "devlog.h"
+
 #include <ArduinoOTA.h>
 #include <Arduino.h>
 #include <esp_heap_caps.h>
@@ -149,7 +151,7 @@ void enter(State state, uint32_t now) {
   gStateSince = now;
   gPlaybackDone = 0;
   gTailCapture = false;
-  Serial.printf("state: %s\n", stateName(state));
+  Log.printf("state: %s\n", stateName(state));
 }
 
 void stopCapture() {
@@ -270,21 +272,21 @@ bool begin() {
   pinMode(pins::kButton, INPUT_PULLUP);
 
   if (!ui::begin()) {
-    Serial.println("ui init failed");
+    Log.println("ui init failed");
   }
   if (!audio_out::begin()) {
-    Serial.println("amp init failed");
+    Log.println("amp init failed");
     return false;
   }
   if (!audio_in::begin()) {
-    Serial.println("mic init failed");
+    Log.println("mic init failed");
     return false;
   }
   if (!net::begin()) {
-    Serial.println("wifi init failed, will retry");
+    Log.println("wifi init failed, will retry");
   }
   if (!bus::begin()) {
-    Serial.println("mqtt unavailable, will retry");
+    Log.println("mqtt unavailable, will retry");
   }
   ui::setState(ui::State::kIdle);
   enter(State::kIdle, millis());
@@ -299,6 +301,7 @@ void tick() {
   // The link must come up even while the child is speaking into the device:
   // maintenance only in idle meant the first press after power on had no WLAN.
   net::maintain(now);
+  devlog::maintain();
   bus::maintain(now);
   // Ten steps from the phone or by voice; the default stays at 8 until the
   // service says otherwise.
@@ -322,7 +325,7 @@ void tick() {
     ui::setState(ui::State::kPaused);
     enter(State::kPaused, now);
   } else if (!wantPaused && gState == State::kPaused) {
-    Serial.println("state: awake");
+    Log.println("state: awake");
     toIdle(now);
   }
 
@@ -344,7 +347,7 @@ void tick() {
                              kPhraseSeconds * 22050, &gPhraseFrames,
                              &gPhraseRate)) {
           gPhraseReady = true;
-          Serial.printf("phrase ready: %u frames at %u Hz\n",
+          Log.printf("phrase ready: %u frames at %u Hz\n",
                         static_cast<unsigned>(gPhraseFrames),
                         static_cast<unsigned>(gPhraseRate));
         }
@@ -353,7 +356,7 @@ void tick() {
                              kPhraseSeconds * 22050, &gPausedFrames,
                              &gPausedRate)) {
           gPausedReady = true;
-          Serial.printf("paused phrase ready: %u frames\n",
+          Log.printf("paused phrase ready: %u frames\n",
                         static_cast<unsigned>(gPausedFrames));
         }
       }
@@ -422,7 +425,7 @@ void tick() {
       const audio_in::Result result = audio_in::poll();
       ui::setLevel(audio_in::level());
       if ((now - gStateSince) % 500 < 20) {
-        Serial.printf("listen %lu ms: floor %.0f rms %.0f\n",
+        Log.printf("listen %lu ms: floor %.0f rms %.0f\n",
                       static_cast<unsigned long>(now - gStateSince),
                       audio_in::noiseFloor(), audio_in::lastRms());
       }
@@ -434,14 +437,14 @@ void tick() {
         // A follow-up reuses the capture that the latch already ran, so the
         // buffer starts before this state did. Print both lengths, never a
         // rate computed from the state timer.
-        Serial.printf("captured %u samples (%.0f ms of audio), %u left behind\n",
+        Log.printf("captured %u samples (%.0f ms of audio), %u left behind\n",
                       static_cast<unsigned>(captured),
                       total * 1000.0 / audio_in::kSampleRate,
                       static_cast<unsigned>(total - captured));
         ui::setState(ui::State::kThinking);
         enter(State::kThinking, now);
       } else if (result == audio_in::Result::kTooShort) {
-        Serial.println("too short, back to idle");
+        Log.println("too short, back to idle");
         toIdle(now);
       }
       break;
@@ -454,18 +457,18 @@ void tick() {
           audio_out::streamBegin(net::replyRate());
           // The service sends the mood in the response header, so the face
           // moves while the first sentence is still being synthesised.
-          Serial.printf("emotion: %s\n", net::emotion()[0] ? net::emotion()
+          Log.printf("emotion: %s\n", net::emotion()[0] ? net::emotion()
                                                            : "(none)");
           ui::setEmotion(ui::emotionFromName(net::emotion()));
           ui::setState(ui::State::kSpeaking);
           enter(State::kSpeaking, now);
         } else if (net::aborted()) {
           // Not addressed to the robot: say nothing, show nothing.
-          Serial.println("turn declined by the model");
+          Log.println("turn declined by the model");
           net::endTurn();
           toIdle(now);
         } else {
-          Serial.println("turn failed");
+          Log.println("turn failed");
           net::endTurn();
           ui::setState(ui::State::kError);
           if (gPhraseReady) {
@@ -504,7 +507,7 @@ void tick() {
         // of a family talking in the next room. The button starts a fresh
         // budget, so the child is never locked out.
         if (gFollowUps >= kMaxFollowUps || net::listenStop()) {
-          Serial.printf("follow-ups done (%u%s), idle\n",
+          Log.printf("follow-ups done (%u%s), idle\n",
                         static_cast<unsigned>(gFollowUps),
                         net::listenStop() ? ", listen stop" : "");
           toIdle(now);
@@ -536,7 +539,7 @@ void tick() {
           ui::setState(ui::State::kLatch);
           ui::setProgress(1.0f);
           enter(State::kLatch, now);
-          Serial.printf("latch: floor %.0f\n", audio_in::noiseFloor());
+          Log.printf("latch: floor %.0f\n", audio_in::noiseFloor());
         }
       }
       break;
@@ -554,17 +557,17 @@ void tick() {
       traceSample(now);
       if (elapsed < 1500) {
         if (elapsed % 250 < 20) {
-          Serial.printf("  latch %4lu ms rms %5.0f\n",
+          Log.printf("  latch %4lu ms rms %5.0f\n",
                         static_cast<unsigned long>(elapsed),
                         audio_in::lastRms());
         }
       } else if (elapsed % 500 < 20) {
-        Serial.printf("latch %lu ms: floor %.0f rms %.0f\n",
+        Log.printf("latch %lu ms: floor %.0f rms %.0f\n",
                       static_cast<unsigned long>(elapsed), audio_in::noiseFloor(),
                       audio_in::lastRms());
       }
       if (audio_in::triggered()) {
-        Serial.printf("follow-up detected (floor %.0f, rms %.0f)\n",
+        Log.printf("follow-up detected (floor %.0f, rms %.0f)\n",
                       audio_in::noiseFloor(), audio_in::lastRms());
         gTraceTrigger = static_cast<int16_t>(gTraceCount);
         reportLatch("follow-up");

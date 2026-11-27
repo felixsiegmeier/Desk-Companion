@@ -1,12 +1,23 @@
 #include "audio_in.h"
 
+#include "devlog.h"
+
 #include <driver/i2s_std.h>
 #include <esp_heap_caps.h>
 
 #include "pins.h"
 
 namespace audio_in {
+#ifndef MIC_GAIN
+#define MIC_GAIN 1.0f
+#endif
+
 namespace {
+
+// Digital gain on the microphone, from the build. 1.0 leaves the signal alone;
+// the Mika board runs open on a breadboard and sets more. The wake margin is an
+// absolute count, so gain makes it easier to cross without touching the factor.
+constexpr float kMicGain = MIC_GAIN;
 
 // Two thresholds: a high one to start, a low one to keep going. A single
 // threshold cut people off whenever a word ended quietly.
@@ -250,7 +261,7 @@ void learnBaselineFromEnd() {
   } else {
     gBaseline = fresh;
   }
-  Serial.printf("vad: baseline %.0f from %u frames\n", gBaseline,
+  Log.printf("vad: baseline %.0f from %u frames\n", gBaseline,
                 static_cast<unsigned>(gRecentN));
 }
 
@@ -269,7 +280,7 @@ void rearm() {
 /** Warms the high-pass on the samples that are thrown away. */
 void warmUp(const int32_t* raw, size_t frames) {
   for (size_t i = 0; i < frames; ++i) {
-    const float x = static_cast<float>(raw[i * 2] >> 16);
+    const float x = static_cast<float>(raw[i * 2] >> 16) * kMicGain;
     const float y = x - gHpPrevIn + kHpAlpha * gHpPrevOut;
     gHpPrevIn = x;
     gHpPrevOut = y;
@@ -374,7 +385,7 @@ Result poll(bool evaluate) {
   const size_t room = kMaxSamples - gPos;
   const size_t take = frames < room ? frames : room;
   for (size_t i = 0; i < take; ++i) {
-    const float x = static_cast<float>(raw[i * 2] >> 16);
+    const float x = static_cast<float>(raw[i * 2] >> 16) * kMicGain;
     const float y = x - gHpPrevIn + kHpAlpha * gHpPrevOut;
     gHpPrevIn = x;
     gHpPrevOut = y;
@@ -393,7 +404,7 @@ Result poll(bool evaluate) {
 
   if (!gCalibratedOnce) {
     gCalibratedOnce = true;
-    Serial.printf("vad: floor %.0f, baseline %.0f, wake %.0f\n", gFloor,
+    Log.printf("vad: floor %.0f, baseline %.0f, wake %.0f\n", gFloor,
                   gBaseline, wakeThreshold());
   }
 
@@ -442,7 +453,7 @@ Result poll(bool evaluate) {
             gPos > kPreRollSamples ? gPos - kPreRollSamples : 0;
         gSpeechStart = preroll > gRearmPos ? preroll : gRearmPos;
         gVoiced = kTriggerFrames;
-        Serial.printf("vad: trigger at %.1f s, baseline %.0f, wake %.0f\n",
+        Log.printf("vad: trigger at %.1f s, baseline %.0f, wake %.0f\n",
                       gFrames * 0.02f, gBaseline, wakeThreshold());
       }
     } else {
@@ -473,7 +484,7 @@ Result poll(bool evaluate) {
   gBelow = mean < stop ? gBelow + 1 : 0;
   const bool quiet = since >= kHoldFrames && gBelow >= kDropFrames;
   if (quiet || capped) {
-    Serial.printf("vad: end %s after %.1f s, mean %.0f, stop %.0f, baseline "
+    Log.printf("vad: end %s after %.1f s, mean %.0f, stop %.0f, baseline "
                   "%.0f, peak %.0f, voiced %u\n",
                   capped ? "cap" : "quiet", since * 0.02f, mean, stop, gBaseline,
                   gPeak, static_cast<unsigned>(gVoiced));

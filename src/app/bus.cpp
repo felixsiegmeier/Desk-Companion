@@ -1,5 +1,7 @@
 #include "bus.h"
 
+#include "devlog.h"
+
 #include <PubSubClient.h>
 #include <WiFi.h>
 
@@ -56,7 +58,7 @@ void onLight(const uint8_t* payload, unsigned int length) {
   float parts[kMaxValues] = {};
   const uint8_t values = parse(text, parts);
   if (values < 6) {
-    Serial.printf("mqtt: bad light '%s'\n", text);
+    Log.printf("mqtt: bad light '%s'\n", text);
     return;
   }
 
@@ -70,7 +72,7 @@ void onLight(const uint8_t* payload, unsigned int length) {
     count = kMaxColours;
   }
   if (values < 3 + count * 3) {
-    Serial.printf("mqtt: short light '%s'\n", text);
+    Log.printf("mqtt: short light '%s'\n", text);
     return;
   }
 
@@ -79,7 +81,7 @@ void onLight(const uint8_t* payload, unsigned int length) {
     rgb[i] = channel(parts[3 + i]);
   }
 
-  Serial.printf("mqtt: light %u colour(s) at %.2f for %us\n", count, level,
+  Log.printf("mqtt: light %u colour(s) at %.2f for %us\n", count, level,
                 static_cast<unsigned>(seconds));
   ui::setLightOverride(rgb, count, level, seconds * 1000);
 }
@@ -101,33 +103,33 @@ void onMessage(char* topic, uint8_t* payload, unsigned int length) {
     const unsigned int take = length < sizeof(text) - 1 ? length : sizeof(text) - 1;
     memcpy(text, payload, take);
     gPaused = atoi(text) != 0;
-    Serial.printf("mqtt: pause %d\n", gPaused ? 1 : 0);
+    Log.printf("mqtt: pause %d\n", gPaused ? 1 : 0);
   } else if (strcmp(slash + 1, "night") == 0) {
     char text[kBufferBytes] = {};
     const unsigned int take = length < sizeof(text) - 1 ? length : sizeof(text) - 1;
     memcpy(text, payload, take);
     gNight = atoi(text) != 0;
-    Serial.printf("mqtt: night %d\n", gNight ? 1 : 0);
+    Log.printf("mqtt: night %d\n", gNight ? 1 : 0);
   } else if (strcmp(slash + 1, "volume") == 0) {
     char text[kBufferBytes] = {};
     const unsigned int take = length < sizeof(text) - 1 ? length : sizeof(text) - 1;
     memcpy(text, payload, take);
     const int step = atoi(text);
     gVolume = step < 0 ? 0 : (step > 10 ? 10 : step);
-    Serial.printf("mqtt: volume %d\n", gVolume);
+    Log.printf("mqtt: volume %d\n", gVolume);
   } else if (strcmp(slash + 1, "reminder") == 0) {
     char text[kBufferBytes] = {};
     const unsigned int take = length < sizeof(text) - 1 ? length : sizeof(text) - 1;
     memcpy(text, payload, take);
     const int count = atoi(text);
-    Serial.printf("mqtt: reminder badge %d\n", count);
+    Log.printf("mqtt: reminder badge %d\n", count);
     ui::setReminderBadge(count < 0 ? 0 : static_cast<uint8_t>(count > 9 ? 9 : count));
   } else if (strcmp(slash + 1, "notice") == 0) {
     char text[kBufferBytes] = {};
     const unsigned int take = length < sizeof(text) - 1 ? length : sizeof(text) - 1;
     memcpy(text, payload, take);
     const int count = atoi(text);
-    Serial.printf("mqtt: notice %d\n", count);
+    Log.printf("mqtt: notice %d\n", count);
     ui::setBadge(count < 0 ? 0 : static_cast<uint8_t>(count > 9 ? 9 : count));
   } else if (strcmp(slash + 1, "timer") == 0) {
     char text[kBufferBytes] = {};
@@ -137,7 +139,7 @@ void onMessage(char* topic, uint8_t* payload, unsigned int length) {
     if (parse(text, parts) >= 2) {
       const uint16_t left = parts[0] < 0 ? 0 : static_cast<uint16_t>(parts[0]);
       const uint16_t total = parts[1] < 1 ? 1 : static_cast<uint16_t>(parts[1]);
-      Serial.printf("mqtt: timer %us of %us\n", left, total);
+      Log.printf("mqtt: timer %us of %us\n", left, total);
       ui::setTimer(left, total);
     }
   } else if (strcmp(slash + 1, "say") == 0) {
@@ -146,7 +148,7 @@ void onMessage(char* topic, uint8_t* payload, unsigned int length) {
     memcpy(gAnnounce, payload, take);
     gAnnounce[take] = 0;
     gHasAnnounce = take > 0;
-    Serial.printf("mqtt: say %s\n", gAnnounce);
+    Log.printf("mqtt: say %s\n", gAnnounce);
   }
 }
 
@@ -160,7 +162,7 @@ bool connectBroker() {
   char topic[48];
   snprintf(topic, sizeof(topic), "desk/%s/light", kDeviceId);
   gClient.subscribe(topic);
-  Serial.printf("mqtt: %s\n", topic);
+  Log.printf("mqtt: %s\n", topic);
   snprintf(topic, sizeof(topic), "desk/%s/say", kDeviceId);
   gClient.subscribe(topic);
   snprintf(topic, sizeof(topic), "desk/%s/timer", kDeviceId);
