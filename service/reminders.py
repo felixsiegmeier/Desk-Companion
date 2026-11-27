@@ -46,13 +46,15 @@ def _save() -> None:
     tmp.replace(FILE)
 
 
-def add(device: str, text: str, due: float) -> dict:
+def add(device: str, text: str, due: float, spoken: str = "") -> dict:
     """Stores a reminder.
 
     Args:
         device (str): Device id.
-        text (str): What to say.
+        text (str): The short note, shown in the app and in listings.
         due (float): Unix timestamp.
+        spoken (str): The phrasing for the announcement, made when the reminder
+            was set. Empty falls back to phrasing at the due time.
 
     Returns:
         dict: The stored reminder.
@@ -61,6 +63,7 @@ def add(device: str, text: str, due: float) -> dict:
         "id": int(due),
         "device": device,
         "text": text.strip(),
+        "spoken": spoken.strip(),
         "due": due,
         "created": time.time(),
     }
@@ -142,7 +145,8 @@ async def _run() -> None:
             _save()
             for item in due:
                 try:
-                    await _announce(item["device"], item["text"])
+                    await _announce(item["device"], item["text"],
+                                    item.get("spoken", ""))
                 except Exception as exc:  # noqa: BLE001
                     print(f"reminder[{item['device']}]: {exc}", flush=True)
 
@@ -160,7 +164,9 @@ def start(announce, publish_soon) -> None:
     """Loads the store and starts the background check.
 
     Args:
-        announce: Coroutine ``(device, text)`` that speaks a reminder.
+        announce: Coroutine ``(device, text, spoken)`` that speaks a reminder.
+            ``spoken`` is the phrasing made when the reminder was set, empty
+            when it still has to be made.
         publish_soon: Coroutine ``(device, count)`` for the green dot.
     """
     global _announce, _publish_soon, _task

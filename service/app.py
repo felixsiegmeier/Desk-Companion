@@ -156,66 +156,23 @@ async def timer_fired(device: str, text: str) -> None:
     await announce_text(device, text)
 
 
-# The character each device speaks with, so a reminder sounds like the robot
-# and not like a calendar. Only the wording; the facts stay in the note.
-REMINDER_VOICE = {
-    "nora": "trocken, ein bisschen grummelig, frech mit Augenzwinkern",
-    "mika": "weich, geduldig, deutlich, freut sich hoerbar ueber Kleinigkeiten",
-}
-
-REMINDER_PROMPT = """Ein Familienroboter sagt einem Kind gerade eine Erinnerung an.
-
-Vorgabe fuer den Ton: {voice}.
-
-Regeln:
-- Ein bis zwei kurze Saetze, gesprochen, wie zu einem Kind.
-- Nur der Inhalt der Erinnerung. Erfinde nichts dazu: nicht, dass jemand wartet,
-  nicht "morgen" oder "heute", keine Orte, keine Namen, keine Zeiten, keine
-  Gegenstaende, die nicht in der Notiz stehen.
-- Die Notiz ist nur ein Stichwort. Formuliere sie aus, lies sie nicht woertlich
-  vor.
-- Sprich das Kind hoechstens einmal mit Namen an, nicht in jeder Ansage.
-- Kein Grummeln ansagen, keine Aufzaehlung, keine Sternchen, keine Emoticons,
-  keine Anfuehrungszeichen, keine Rueckfrage am Ende.
-- Nichts ueber dich, deinen Koerper oder deine Technik.
-- Ausgabe: nur die Ansage."""
-
-
-async def reminder_spoken(device: str, text: str) -> str:
-    """Turns a reminder note into a spoken sentence in the robot's voice.
-
-    Args:
-        device (str): Device id, also the child's name.
-        text (str): The stored note, a keyword or a short sentence.
-
-    Returns:
-        str: One or two sentences, or the note itself if the model was empty.
-    """
-    system = REMINDER_PROMPT.format(
-        voice=REMINDER_VOICE.get(device, "freundlich und kurz"))
-    user = f"Kind: {device.title()}\nErinnerung: {text.strip()}"
-    spoken = (await llm.complete(system, user, max_tokens=120,
-                                 temperature=0.7)).strip()
-    return spoken or text
-
-
-async def reminder_announce(device: str, text: str) -> None:
+# The wording of a reminder is made when it is set, not when it fires: the
+# request is still in view then. See speech.reminder_spoken.
+async def reminder_announce(device: str, text: str, spoken: str = "") -> None:
     """Speaks a due reminder in the robot's own words.
 
-    Falls back to the raw note when the model call fails, so a reminder is
-    never lost to a bad minute on the API.
+    ``spoken`` is what the model wrote when the reminder was set. When it is
+    empty (an older reminder, or the model was down that minute) the wording is
+    made now, so a reminder is never lost.
 
     Args:
         device (str): Device id.
-        text (str): The stored reminder text.
+        text (str): The stored note.
+        spoken (str): The phrasing made at creation, may be empty.
     """
-    try:
-        spoken = await reminder_spoken(device, text)
-    except Exception as exc:  # noqa: BLE001
-        print(f"reminder[{device}]: Sprache fehlgeschlagen: "
-              f"{type(exc).__name__}: {exc}", flush=True)
-        spoken = text
-    await announce_text(device, spoken)
+    if not spoken:
+        spoken = await speech.reminder_spoken(device, text)
+    await announce_text(device, spoken or text)
 
 
 async def clear_timer_ring(device: str) -> None:
@@ -1352,6 +1309,9 @@ async def add_reminder(device: str = Query(default=""),
                        at: str = Query(default="")) -> dict:
     """Stores a reminder set from the phone page.
 
+    The wording for the announcement is made here, while the parent's note is
+    still in view. The stored note stays short for the list.
+
     Args:
         device (str): Device id.
         text (str): What the robot should say when it is due.
@@ -1371,7 +1331,8 @@ async def add_reminder(device: str = Query(default=""),
     except ValueError as exc:
         raise HTTPException(status_code=400,
                             detail="at needs YYYY-MM-DDTHH:MM") from exc
-    reminder = reminders.add(dev, text, due)
+    reminder = reminders.add(dev, text, due,
+                             await speech.reminder_spoken(dev, text))
     await publish_soon(dev, reminders.soon_count(dev))
     print(f"reminder[{dev}]: {reminder['text']!r} at {at}", flush=True)
     return {"ok": True, "device": dev, "id": reminder["id"]}

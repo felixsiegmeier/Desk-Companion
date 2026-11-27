@@ -238,7 +238,11 @@ TOOLS = [{
                 },
                 "text": {
                     "type": "string",
-                    "description": "Was dann gesagt werden soll, ein kurzer Satz",
+                    "description": (
+                        "Was dann gesagt werden soll, ein kurzer Satz mit dem, "
+                        "woran erinnert wird, nicht nur ein Stichwort. Also "
+                        "'die Brotdose auspacken' statt 'Brotdose'."
+                    ),
                 },
             },
             "required": ["text"],
@@ -610,8 +614,62 @@ def sentence_end(buffer: str) -> int:
     return 0
 
 
-def _set_reminder(device: str, text: str, clock: str, day: str,
-                  seconds=None) -> str:
+# The character each device speaks with, so a reminder sounds like the robot
+# and not like a calendar. Only the wording; the facts stay in the note.
+REMINDER_VOICE = {
+    "nora": "trocken, ein bisschen grummelig, frech mit Augenzwinkern",
+    "mika": "weich, geduldig, deutlich, freut sich hoerbar ueber Kleinigkeiten",
+}
+
+REMINDER_PROMPT = """Ein Familienroboter sagt einem Kind gerade eine Erinnerung an.
+
+Vorgabe fuer den Ton: {voice}.
+
+Regeln:
+- Ein bis zwei kurze Saetze, gesprochen, wie zu einem Kind.
+- Nur der Inhalt der Erinnerung. Erfinde nichts dazu: nicht, dass jemand wartet,
+  keine Orte, keine Namen, keine Gegenstaende, die nicht in der Notiz stehen.
+- Nenne keinen Zeitpunkt und keine Tageszeit: kein "heute", kein "morgen",
+  kein "jetzt", keine Uhrzeit. Die Ansage kommt genau rechtzeitig, mehr braucht
+  es nicht.
+- Die Notiz ist nur ein Stichwort. Formuliere sie aus, lies sie nicht woertlich
+  vor.
+- Sprich das Kind hoechstens einmal mit Namen an, nicht in jeder Ansage.
+- Kein Grummeln ansagen, keine Aufzaehlung, keine Sternchen, keine Emoticons,
+  keine Anfuehrungszeichen, keine Rueckfrage am Ende.
+- Nichts ueber dich, deinen Koerper oder deine Technik.
+- Ausgabe: nur die Ansage."""
+
+
+async def reminder_spoken(device: str, text: str) -> str:
+    """Turns a reminder note into a spoken sentence in the robot's voice.
+
+    Called when the reminder is created, not when it fires: the request is
+    still in view then. "14:20 die Brotdose auspacken" stays an instruction to
+    unpack, where the bare word "Brotdose" would later be guessed at.
+
+    Args:
+        device (str): Device id, also the child's name.
+        text (str): The note, a keyword or a short sentence.
+
+    Returns:
+        str: One or two sentences, or "" when the model gave nothing.
+    """
+    system = REMINDER_PROMPT.format(
+        voice=REMINDER_VOICE.get(device, "freundlich und kurz"))
+    user = f"Kind: {device.title()}\nErinnerung: {text.strip()}"
+    try:
+        spoken = await llm.complete(system, user, max_tokens=120,
+                                    temperature=0.7)
+    except Exception as exc:  # noqa: BLE001
+        print(f"reminder[{device}]: Sprache fehlgeschlagen: "
+              f"{type(exc).__name__}: {exc}", flush=True)
+        return ""
+    return spoken.strip()
+
+
+async def _set_reminder(device: str, text: str, clock: str, day: str,
+                        seconds=None) -> str:
     """Creates a reminder for a wall-clock time or a delay.
 
     Args:
@@ -640,7 +698,8 @@ def _set_reminder(device: str, text: str, clock: str, day: str,
                            0, 0, 0, -1))
         if day.strip().lower() == "morgen" or due <= time.time():
             due += 86400
-    reminder = reminders.add(device, text, due)
+    reminder = reminders.add(device, text, due,
+                             await reminder_spoken(device, text))
     stamp = time.strftime("%d.%m. um %H:%M", time.localtime(reminder["due"]))
     return f"Erinnerung fuer {stamp} gespeichert: '{reminder['text']}'."
 
@@ -807,10 +866,10 @@ async def execute(call: dict, device: str) -> str:
         return home.climate(str(arguments.get("room", "")))
 
     if name == "set_reminder":
-        return _set_reminder(device, str(arguments.get("text", "")),
-                             str(arguments.get("at", "")),
-                             str(arguments.get("day", "heute")),
-                             arguments.get("seconds"))
+        return await _set_reminder(device, str(arguments.get("text", "")),
+                                   str(arguments.get("at", "")),
+                                   str(arguments.get("day", "heute")),
+                                   arguments.get("seconds"))
 
     if name == "list_reminders":
         # One answer to "what is pending", and it has to include the running
