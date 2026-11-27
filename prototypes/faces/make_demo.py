@@ -21,6 +21,7 @@ ORDER = [
     ("ueberrascht", "ueberrascht"), ("nachdenklich", "nachdenklich"),
     ("traurig", "traurig"), ("frech", "frech"), ("listening", "Zuhoeren"),
     ("latch", "Lauschen"), ("thinking", "Denken"), ("speaking", "Sprechen"),
+    ("freude_sprechen", "freude + Sprechen"),
     ("sorry", "Fehler"), ("paused", "Pause"), ("night", "Nacht"),
 ]
 

@@ -10,25 +10,15 @@
 
 #include <stdint.h>
 
+#include "face.h"
 #include "lcd.h"
 
 namespace matrix {
 
 using Canvas = lgfx::LGFX_Sprite;
 
-enum class Mood : uint8_t {
-  kNeutral,
-  kHappy,
-  kCurious,
-  kSurprised,
-  kThoughtful,
-  kSad,
-  kCheeky,
-  kListen,
-  kThink,
-  kSleep,
-  kSorry,
-};
+// The moods are shared with the cyclops face, so ui.cpp picks one per frame.
+using Mood = face::Mood;
 
 /** What the caller decides per frame. */
 struct Frame {

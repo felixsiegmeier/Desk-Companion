@@ -152,14 +152,83 @@ void drawMouth(Canvas& c, const Params& p, const View& v, uint16_t white) {
   const int32_t cy = kMouthY + v.bob;
   if (v.mouth > 0.15f) {
     const int32_t ry = static_cast<int32_t>(4 + 15 * v.mouth);
-    c.fillEllipse(kCx, cy + static_cast<int32_t>(p.mouthCurve * 6.0f), 17, ry,
-                  white);
+    const int32_t my = cy + static_cast<int32_t>(p.mouthCurve * 6.0f);
+    c.fillEllipse(kCx, my, 17, ry, white);
+    if (v.tongue && ry >= 11) {
+      // Inside the opening, so it never pokes out at the corners.
+      c.fillEllipse(kCx, my + ry * 2 / 5, 9, ry / 2,
+                    c.color565(255, 125, 175));
+    }
     return;
   }
   const int32_t skew = static_cast<int32_t>(p.mouthSkew);
   curve(c, kCx - kMouthHalf, cy + skew / 2, kCx,
         cy + static_cast<int32_t>(p.mouthCurve * 40.0f),
         kCx + kMouthHalf, cy - skew, 8, white);
+}
+
+// Colours of the extras, the same palette as the matrix face.
+constexpr uint8_t kPink[3] = {255, 125, 175};
+constexpr uint8_t kWarm[3] = {255, 205, 95};
+constexpr uint8_t kTear[3] = {140, 228, 255};
+constexpr uint8_t kLight[3] = {200, 255, 235};
+constexpr uint8_t kThought[3] = {250, 232, 192};
+
+/** Returns an extra's colour at the given strength (0..1). */
+uint16_t shade(Canvas& c, const uint8_t rgb[3], float strength) {
+  const float k = clampf(strength, 0.0f, 1.0f);
+  return c.color565(static_cast<uint8_t>(rgb[0] * k),
+                    static_cast<uint8_t>(rgb[1] * k),
+                    static_cast<uint8_t>(rgb[2] * k));
+}
+
+/** Draws a four-pointed star of the given reach. */
+void star(Canvas& c, int32_t x, int32_t y, int32_t s, uint16_t color) {
+  if (s < 2) {
+    return;
+  }
+  const int32_t w = s / 4 + 1;
+  c.fillTriangle(x, y - s, x + w, y, x - w, y, color);
+  c.fillTriangle(x, y + s, x + w, y, x - w, y, color);
+  c.fillTriangle(x - s, y, x, y + w, x, y - w, color);
+  c.fillTriangle(x + s, y, x, y + w, x, y - w, color);
+}
+
+/** A star that grows from nothing, peaks and vanishes; phase is in cycles. */
+void twinkle(Canvas& c, int32_t x, int32_t y, float phase, int32_t reach,
+             uint16_t color) {
+  const float p = phase - floorf(phase);
+  if (p < 0.25f) {
+    return;
+  }
+  star(c, x, y, static_cast<int32_t>(reach * sinf((p - 0.25f) / 0.75f * 3.14159f)),
+       color);
+}
+
+/** A drop: a disc with a point on top. */
+void drop(Canvas& c, int32_t x, int32_t y, int32_t r, uint16_t color) {
+  c.fillCircle(x, y, r, color);
+  c.fillTriangle(x, y - r * 12 / 5, x - r * 9 / 10, y - r / 3, x + r * 9 / 10,
+                 y - r / 3, color);
+}
+
+void questionMark(Canvas& c, int32_t x, int32_t y, uint16_t color) {
+  curve(c, x - 11, y - 22, x - 11, y - 40, x + 1, y - 40, 6, color);
+  curve(c, x + 1, y - 40, x + 13, y - 40, x + 13, y - 27, 6, color);
+  curve(c, x + 13, y - 27, x + 13, y - 17, x + 1, y - 14, 6, color);
+  thickLine(c, x + 1, y - 14, x + 1, y - 6, 6, color);
+  c.fillCircle(x + 1, y + 5, 4, color);
+}
+
+void exclamation(Canvas& c, int32_t x, int32_t y, uint16_t color) {
+  thickLine(c, x, y - 40, x, y - 12, 8, color);
+  c.fillCircle(x, y + 2, 5, color);
+}
+
+void letterZ(Canvas& c, int32_t x, int32_t y, int32_t size, uint16_t color) {
+  thickLine(c, x, y, x + size, y, 4, color);
+  thickLine(c, x + size, y, x, y + size, 4, color);
+  thickLine(c, x, y + size, x + size, y + size, 4, color);
 }
 
 }  // namespace
@@ -176,6 +245,112 @@ void draw(Canvas& canvas, const Params& params, const View& view) {
   drawEye(canvas, params, view, white);
   drawBrow(canvas, params, view, white);
   drawMouth(canvas, params, view, white);
+}
+
+void drawUnder(Canvas& c, const Extras& e, uint32_t now) {
+  const float strength = e.fade * e.lum;
+  if (strength <= 0.01f) {
+    return;
+  }
+  const float t = now / 1000.0f;
+  if (e.mood == Mood::kCheeky) {
+    // The tongue wags below the grin.
+    const int32_t wag = static_cast<int32_t>(sinf(t * 7.0f) * 5.0f);
+    const uint16_t pink = shade(c, kPink, strength);
+    c.fillEllipse(kCx + wag, 205, 9, 10, pink);
+  }
+}
+
+void drawOver(Canvas& c, const Extras& e, uint32_t now) {
+  const float strength = e.fade * e.lum;
+  if (strength <= 0.01f) {
+    return;
+  }
+  const float t = now / 1000.0f;
+  const uint16_t warm = shade(c, kWarm, strength);
+  const uint16_t tear = shade(c, kTear, strength);
+
+  if (e.mood == Mood::kHappy || e.mood == Mood::kCheeky) {
+    // Over the face: a happy squint blacks out the lower half of the screen.
+    // Cheeks sit at the sides of the mouth and breathe a little.
+    const uint16_t pink =
+        shade(c, kPink, strength * (0.75f + 0.15f * sinf(t * 2.4f)));
+    c.fillEllipse(kCx - 58, 172, 14, 8, pink);
+    c.fillEllipse(kCx + 58, 172, 14, 8, pink);
+  }
+
+  switch (e.mood) {
+    case Mood::kHappy:
+      twinkle(c, 34, 70, t * 0.9f, 12, warm);
+      twinkle(c, 206, 70, t * 0.9f + 0.5f, 12, warm);
+      twinkle(c, 24, 118, t * 0.9f + 0.27f, 7, warm);
+      twinkle(c, 216, 118, t * 0.9f + 0.77f, 7, warm);
+      break;
+
+    case Mood::kCurious:
+      questionMark(c, 200 + static_cast<int32_t>(sinf(t * 3.0f) * 2.0f),
+                   102 + static_cast<int32_t>(sinf(t * 4.2f) * 2.0f), warm);
+      break;
+
+    case Mood::kSurprised:
+      exclamation(c, 206, 100 + static_cast<int32_t>(sinf(t * 9.0f) * 2.0f), warm);
+      break;
+
+    case Mood::kSad: {
+      // A tear runs down from the eye, then a short pause.
+      const float cycle = fmodf(t, 3.2f);
+      if (cycle < 2.4f) {
+        drop(c, 70, 134 + static_cast<int32_t>(cycle / 2.4f * 56.0f), 5, tear);
+      }
+      break;
+    }
+
+    case Mood::kSorry:
+      drop(c, 204, 80 + (fmodf(t, 2.4f) > 1.2f ? 6 : 0), 6, tear);
+      break;
+
+    case Mood::kThink: {
+      // Three dots count up under the mouth.
+      const uint16_t dot = shade(c, kThought, strength);
+      const int n = static_cast<int>(now / 350) % 4;
+      for (int i = 0; i < n; ++i) {
+        c.fillCircle(104 + 16 * i, 216, 4, dot);
+      }
+      break;
+    }
+
+    case Mood::kListen: {
+      // A bar on each side, like ears, grows with the voice.
+      const uint16_t bar = shade(c, kLight, strength);
+      const int32_t half = 8 + static_cast<int32_t>(clampf(e.level, 0.0f, 1.0f) * 40.0f);
+      thickLine(c, 22, 100 - half, 22, 100 + half, 7, bar);
+      thickLine(c, 218, 100 - half, 218, 100 + half, 7, bar);
+      if (e.level > 0.5f) {
+        thickLine(c, 10, 100 - half * 3 / 5, 10, 100 + half * 3 / 5, 6, bar);
+        thickLine(c, 230, 100 - half * 3 / 5, 230, 100 + half * 3 / 5, 6, bar);
+      }
+      break;
+    }
+
+    case Mood::kSleep: {
+      // Two Zs float up one after the other. Kept readable at night: the
+      // strength never drops below what the dimmed eye already has.
+      const uint16_t z = shade(c, kWarm, fmaxf(strength, e.fade * 0.45f));
+      const float cycle = fmodf(t, 3.6f) / 3.6f;
+      if (cycle > 0.25f) {
+        letterZ(c, 176, 76 - static_cast<int32_t>((cycle - 0.25f) * 10.0f), 16, z);
+      }
+      if (cycle > 0.6f) {
+        letterZ(c, 196, 50 - static_cast<int32_t>((cycle - 0.6f) * 10.0f), 12, z);
+      }
+      break;
+    }
+
+    case Mood::kNeutral:
+    case Mood::kThoughtful:
+    case Mood::kCheeky:
+      break;
+  }
 }
 
 void Life::begin(uint32_t now) {

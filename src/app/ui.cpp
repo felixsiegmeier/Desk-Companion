@@ -55,9 +55,24 @@ uint32_t gLastDraw = 0;
 uint32_t gLastFrame = 0;
 bool gNight = false;
 
+#ifndef FACE_MATRIX
+// The extras around the face fade in with a mood and out when it ends.
+face::Mood gDecorMood = face::Mood::kNeutral;
+face::Mood gDecorPrev = face::Mood::kNeutral;
+uint32_t gDecorSince = 0;
+#endif
+
 float clampUnit(float value) {
   return value < 0.0f ? 0.0f : (value > 1.0f ? 1.0f : value);
 }
+
+#ifndef FACE_MATRIX
+/** True for the short burst of joy that now and then crosses a calm face. */
+bool delight(State state, uint32_t now) {
+  return state == State::kIdle && !gNight && now - gEmotionSince >= kMoodHoldMs &&
+         now % 14000 > 13100;
+}
+#endif
 
 /** Returns the face target for the current state and mood. */
 const face::Params& targetFor(State state, uint32_t now) {
@@ -67,6 +82,11 @@ const face::Params& targetFor(State state, uint32_t now) {
   if (moody) {
     return face::kMoods[static_cast<uint8_t>(gEmotion)];
   }
+#ifndef FACE_MATRIX
+  if (delight(state, now)) {
+    return face::kMoods[1];
+  }
+#endif
   switch (state) {
     case State::kListening:
       return face::kAttentive;
@@ -166,47 +186,45 @@ void updateInk(uint32_t now) {
   }
 }
 
-#ifdef FACE_MATRIX
-/** Picks the matrix pose for the state and mood. */
-matrix::Mood matrixMood(uint32_t now) {
+/** Picks the mood the face shows for the state and the last emotion. */
+face::Mood moodNow(uint32_t now) {
   if (gNight || gState == State::kPaused) {
-    return matrix::Mood::kSleep;
+    return face::Mood::kSleep;
   }
   switch (gState) {
     case State::kListening:
     case State::kLatch:
-      return matrix::Mood::kListen;
+      return face::Mood::kListen;
     case State::kThinking:
-      return matrix::Mood::kThink;
+      return face::Mood::kThink;
     case State::kError:
-      return matrix::Mood::kSorry;
+      return face::Mood::kSorry;
     default:
       break;
   }
   const bool moody = gState == State::kSpeaking ||
                      (gState == State::kIdle && now - gEmotionSince < kMoodHoldMs);
   if (!moody) {
-    return matrix::Mood::kNeutral;
+    return face::Mood::kNeutral;
   }
   switch (gEmotion) {
     case Emotion::kFreude:
-      return matrix::Mood::kHappy;
+      return face::Mood::kHappy;
     case Emotion::kNeugierig:
-      return matrix::Mood::kCurious;
+      return face::Mood::kCurious;
     case Emotion::kUeberrascht:
-      return matrix::Mood::kSurprised;
+      return face::Mood::kSurprised;
     case Emotion::kNachdenklich:
-      return matrix::Mood::kThoughtful;
+      return face::Mood::kThoughtful;
     case Emotion::kTraurig:
-      return matrix::Mood::kSad;
+      return face::Mood::kSad;
     case Emotion::kFrech:
-      return matrix::Mood::kCheeky;
+      return face::Mood::kCheeky;
     case Emotion::kNeutral:
     default:
-      return matrix::Mood::kNeutral;
+      return face::Mood::kNeutral;
   }
 }
-#endif
 
 void drawFace(uint32_t now) {
   const float dt = (now - gLastFrame) / 1000.0f;
@@ -232,6 +250,20 @@ void drawFace(uint32_t now) {
   gView.bob = speaking ? static_cast<int32_t>(sinf(now / 160.0f) * 1.5f) : 0;
   gView.mouth = gMouth;
 
+  face::Mood mood = moodNow(now);
+#ifndef FACE_MATRIX
+  if (mood == face::Mood::kNeutral && delight(gState, now)) {
+    mood = face::Mood::kHappy;
+  }
+  if (mood != gDecorMood) {
+    gDecorPrev = gDecorMood;
+    gDecorMood = mood;
+    gDecorSince = now;
+  }
+  const float age = (now - gDecorSince) / 1000.0f;
+  const float t = now / 1000.0f;
+#endif
+
   updateInk(now);
 
   // While listening the pupil opens with the voice: the eye "takes it in".
@@ -240,10 +272,46 @@ void drawFace(uint32_t now) {
     shown.pupilScale += 0.14f * gStripLevel;
   }
 
+#ifndef FACE_MATRIX
+  // Every mood moves a little on its own, so the eye never holds still.
+  gView.tongue = mood == face::Mood::kNeutral || mood == face::Mood::kHappy ||
+                 mood == face::Mood::kCheeky;
+  switch (mood) {
+    case face::Mood::kHappy:
+      if (!speaking) {
+        gView.bob = static_cast<int32_t>(sinf(t * 6.0f) * 2.0f);
+      }
+      break;
+    case face::Mood::kCurious:
+      gView.gazeX += sinf(t * 1.1f) * 5.0f;
+      break;
+    case face::Mood::kSurprised:
+      // The eye pops wide, then settles.
+      shown.eyeGrow += 8.0f * expf(-age / 0.2f);
+      break;
+    case face::Mood::kThoughtful:
+      // Reads the ceiling, drifting from side to side.
+      gView.gazeX += sinf(t * 0.9f) * 12.0f - 8.0f;
+      break;
+    case face::Mood::kSad:
+      if (!speaking) {
+        gView.bob = 2 + static_cast<int32_t>(sinf(t * 1.3f));
+      }
+      break;
+    case face::Mood::kThink:
+      // The eye rolls around a small circle while it thinks.
+      gView.gazeX += cosf(t * 5.6f) * 14.0f - 14.0f;
+      gView.gazeY += sinf(t * 5.6f) * 9.0f + 8.0f;
+      break;
+    default:
+      break;
+  }
+#endif
+
   canvas.fillScreen(TFT_BLACK);
 #ifdef FACE_MATRIX
   matrix::Frame frame;
-  frame.mood = matrixMood(now);
+  frame.mood = mood;
   frame.talking = gState == State::kSpeaking;
   frame.mouth = gMouth;
   frame.blink = gView.blink < 0.5f;
@@ -258,7 +326,19 @@ void drawFace(uint32_t now) {
   }
   matrix::draw(canvas, frame, now, dt);
 #else
+  face::Extras extras;
+  extras.mood = mood;
+  extras.fade = clampUnit(age / 0.25f);
+  extras.level = gStripLevel;
+  extras.lum = gView.lum;
+  face::Extras leaving = extras;
+  leaving.mood = gDecorPrev;
+  leaving.fade = 1.0f - clampUnit(age / 0.2f);
+  face::drawUnder(canvas, leaving, now);
+  face::drawUnder(canvas, extras, now);
   face::draw(canvas, shown, gView);
+  face::drawOver(canvas, leaving, now);
+  face::drawOver(canvas, extras, now);
 #endif
 
   if (gState == State::kLatch) {

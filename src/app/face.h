@@ -18,6 +18,21 @@ namespace face {
 
 using Canvas = lgfx::LGFX_Sprite;
 
+/** What the face is showing; picks the little extras around the eye. */
+enum class Mood : uint8_t {
+  kNeutral,
+  kHappy,
+  kCurious,
+  kSurprised,
+  kThoughtful,
+  kSad,
+  kCheeky,
+  kListen,
+  kThink,
+  kSleep,
+  kSorry,
+};
+
 /** One expression. Zero is the relaxed default. */
 struct Params {
   float lidTop;      // px of the eye covered from above; 200 closes it
@@ -71,6 +86,15 @@ struct View {
   float gazeY = 0.0f;
   int32_t bob = 0;                    // px the whole face moves down
   float mouth = 0.0f;                 // 0..1 mouth opening, already smoothed
+  bool tongue = false;                // a wide open mouth shows a pink tongue
+};
+
+/** The extras around the eye for one mood. */
+struct Extras {
+  Mood mood = Mood::kNeutral;
+  float fade = 1.0f;   // 0..1, how far the extras have faded in (or out)
+  float level = 0.0f;  // microphone level 0..1, shown while listening
+  float lum = 1.0f;    // overall brightness, low at night
 };
 
 /** Moves cur towards target; frame-rate independent. */
@@ -78,6 +102,18 @@ void blend(Params& cur, const Params& target, float dt);
 
 /** Draws eye, brow and mouth. The caller clears the canvas first. */
 void draw(Canvas& canvas, const Params& params, const View& view);
+
+/**
+ * Draws what sits behind the face: a stuck-out tongue.
+ * Call before draw().
+ */
+void drawUnder(Canvas& canvas, const Extras& extras, uint32_t now);
+
+/**
+ * Draws what floats around the face: cheeks, sparkles, "?" and "!", tears, sweat, Zs,
+ * thinking dots and the listening bars. Call after draw().
+ */
+void drawOver(Canvas& canvas, const Extras& extras, uint32_t now);
 
 /** The little things that keep the face alive: blinks, drift and glances. */
 class Life {
