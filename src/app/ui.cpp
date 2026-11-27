@@ -5,6 +5,9 @@
 #include <strings.h>
 
 #include "face.h"
+#ifdef FACE_MATRIX
+#include "face_matrix.h"
+#endif
 #include "lcd.h"
 #include "pins.h"
 
@@ -163,6 +166,48 @@ void updateInk(uint32_t now) {
   }
 }
 
+#ifdef FACE_MATRIX
+/** Picks the matrix pose for the state and mood. */
+matrix::Mood matrixMood(uint32_t now) {
+  if (gNight || gState == State::kPaused) {
+    return matrix::Mood::kSleep;
+  }
+  switch (gState) {
+    case State::kListening:
+    case State::kLatch:
+      return matrix::Mood::kListen;
+    case State::kThinking:
+      return matrix::Mood::kThink;
+    case State::kError:
+      return matrix::Mood::kSorry;
+    default:
+      break;
+  }
+  const bool moody = gState == State::kSpeaking ||
+                     (gState == State::kIdle && now - gEmotionSince < kMoodHoldMs);
+  if (!moody) {
+    return matrix::Mood::kNeutral;
+  }
+  switch (gEmotion) {
+    case Emotion::kFreude:
+      return matrix::Mood::kHappy;
+    case Emotion::kNeugierig:
+      return matrix::Mood::kCurious;
+    case Emotion::kUeberrascht:
+      return matrix::Mood::kSurprised;
+    case Emotion::kNachdenklich:
+      return matrix::Mood::kThoughtful;
+    case Emotion::kTraurig:
+      return matrix::Mood::kSad;
+    case Emotion::kFrech:
+      return matrix::Mood::kCheeky;
+    case Emotion::kNeutral:
+    default:
+      return matrix::Mood::kNeutral;
+  }
+}
+#endif
+
 void drawFace(uint32_t now) {
   const float dt = (now - gLastFrame) / 1000.0f;
   gLastFrame = now;
@@ -196,7 +241,25 @@ void drawFace(uint32_t now) {
   }
 
   canvas.fillScreen(TFT_BLACK);
+#ifdef FACE_MATRIX
+  matrix::Frame frame;
+  frame.mood = matrixMood(now);
+  frame.talking = gState == State::kSpeaking;
+  frame.mouth = gMouth;
+  frame.blink = gView.blink < 0.5f;
+  frame.gazeX = gView.gazeX;
+  frame.gazeY = gView.gazeY;
+  frame.level = gStripLevel;
+  frame.lum = gView.lum;
+  if (gState == State::kListening || gState == State::kLatch) {
+    frame.r = 110;
+    frame.g = 215;
+    frame.b = 255;
+  }
+  matrix::draw(canvas, frame, now, dt);
+#else
   face::draw(canvas, shown, gView);
+#endif
 
   if (gState == State::kLatch) {
     drawLatchRing();
