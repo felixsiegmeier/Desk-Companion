@@ -107,7 +107,7 @@ def delete(device: str, query: str = "") -> list[dict]:
 
     Args:
         device (str): Device id.
-        query (str): Time ("08:00") or text fragment; empty deletes all.
+        query (str): Id, time ("08:00") or text fragment; empty deletes all.
 
     Returns:
         list[dict]: The reminders that were removed.
@@ -119,7 +119,8 @@ def delete(device: str, query: str = "") -> list[dict]:
             keep.append(item)
             continue
         clock = time.strftime("%H:%M", time.localtime(item["due"]))
-        if not wanted or wanted in clock or wanted in item["text"].lower():
+        if (not wanted or wanted == str(item["id"]) or wanted in clock
+                or wanted in item["text"].lower()):
             removed.append(item)
         else:
             keep.append(item)

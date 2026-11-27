@@ -65,6 +65,25 @@ Regeln:
 - Hoechstens {limit} Punkte.
 - Ausgabe: nur die Liste, keine Uebersicht, keine Erklaerung."""
 
+NOTE_RULES = """Du pflegst das Gedaechtnis eines Familienroboters.
+
+Ein Elternteil hat eine Notiz geschrieben. Pruefe sie und pflege sie ins
+Gedaechtnis ein.
+
+Regeln:
+- Nur dauerhafte Fakten aufnehmen: Personen, Vorlieben, Abneigungen, feste
+  Termine, Ereignisse mit Datum, Veraenderungen in der Familie.
+- Ist die Notiz dauerhaft, formuliere sie als kurze Zeile in der Art der
+  bestehenden Liste, mit Datum in Klammern. Nennt die Notiz kein Datum, nutze
+  {today}.
+- Nichts ueber den Roboter selbst (Name, Aussehen, Regeln, Charakter).
+- Widerspricht die Notiz einem alten Punkt, ersetze den alten Punkt.
+- Eine einmalige Sache (eine Erinnerung, ein Termin in dieser Woche) gehoert
+  nicht ins Gedaechtnis: lass sie weg.
+- Alle uebrigen bestehenden Punkte bleiben erhalten.
+- Hoechstens {limit} Punkte, kurze Zeilen.
+- Ausgabe: nur die Liste, keine Erklaerung, keine Ueberschrift."""
+
 
 def read_jsonl(path: Path) -> list[dict]:
     """Reads a JSONL file and returns the records.
@@ -178,6 +197,44 @@ async def update_family(all_records: list[dict], dry_run: bool,
     if not dry_run:
         write_memory(MEMORY / "family.md", "# Erinnertes ueber die Familie", result)
     return f"family: {len(result.splitlines())} Zeilen, {len(all_records)} Turns"
+
+
+async def update_from_note(device: str, note: str, scope: str = "child",
+                           dry_run: bool = False) -> str:
+    """Merges a parent's note into a memory file.
+
+    The parent writes in plain words; the model decides whether the note is a
+    lasting fact, puts it in the style of the list, and drops it when it is only
+    a one-off.
+
+    Args:
+        device (str): Device id, also the child profile name.
+        note (str): The note the parent wrote.
+        scope (str): ``child`` for ``memory/<device>.md``, ``family`` for the
+            shared ``memory/family.md``.
+        dry_run (bool): When true, nothing is written.
+
+    Returns:
+        str: The rewritten bullet list from the model.
+    """
+    family = scope == "family"
+    target = MEMORY / ("family.md" if family else f"{device}.md")
+    header = ("# Erinnertes ueber die Familie" if family
+              else f"# Erinnertes ueber {device.title()}")
+    label = "Familien-Gedaechtnis" if family else "Gedaechtnis"
+    current = prompting.family_memory() if family else prompting.memory_for(device)
+    fixed = (SERVICE_DIR / "prompts" / "family.md").read_text(encoding="utf-8")
+    prompt = NOTE_RULES.format(limit=25 if family else 30,
+                               today=time.strftime("%Y-%m-%d"))
+    payload = (
+        f"Feste Familienbeschreibung (nicht wiederholen):\n{fixed}\n\n"
+        f"Bisheriges {label}:\n{current}\n\n"
+        f"Neue Notiz eines Elternteils:\n{note.strip()}"
+    )
+    result = await llm.complete(prompt, payload, max_tokens=900, temperature=0.2)
+    if not dry_run:
+        write_memory(target, header, result)
+    return result
 
 
 async def main() -> None:

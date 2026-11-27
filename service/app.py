@@ -21,6 +21,7 @@ from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
 
 import audio_level
+import consolidate
 import conv
 import llm
 import home
@@ -1258,6 +1259,127 @@ def list_turns(device: str = Query(default=""),
             break
     rows.reverse()
     return {"device": dev, "turns": rows}
+
+
+@app.get("/reminders")
+def list_reminders(device: str = Query(default="")) -> dict:
+    """Returns the reminders of a device, earliest first.
+
+    Args:
+        device (str): Device id.
+
+    Returns:
+        dict: ``{"device": ..., "reminders": [{"id", "text", "due", "clock"}]}``.
+    """
+    dev = resolve_device(device)
+    rows = []
+    for item in reminders.for_device(dev):
+        rows.append({
+            "id": item["id"],
+            "text": item["text"],
+            "due": item["due"],
+            "clock": time.strftime("%a %d.%m. %H:%M",
+                                   time.localtime(item["due"])),
+        })
+    return {"device": dev, "reminders": rows}
+
+
+@app.post("/reminders")
+async def add_reminder(device: str = Query(default=""),
+                       text: str = Query(default=""),
+                       at: str = Query(default="")) -> dict:
+    """Stores a reminder set from the phone page.
+
+    Args:
+        device (str): Device id.
+        text (str): What the robot should say when it is due.
+        at (str): Local time as ``YYYY-MM-DDTHH:MM``.
+
+    Returns:
+        dict: ``{"ok": true, "device": ..., "id": ...}``.
+
+    Raises:
+        HTTPException: If the text is missing or the time is malformed.
+    """
+    dev = resolve_device(device)
+    if not text.strip():
+        raise HTTPException(status_code=400, detail="missing text")
+    try:
+        due = time.mktime(time.strptime(at, "%Y-%m-%dT%H:%M"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400,
+                            detail="at needs YYYY-MM-DDTHH:MM") from exc
+    reminder = reminders.add(dev, text, due)
+    await publish_soon(dev, reminders.soon_count(dev))
+    print(f"reminder[{dev}]: {reminder['text']!r} at {at}", flush=True)
+    return {"ok": True, "device": dev, "id": reminder["id"]}
+
+
+@app.post("/reminders/delete")
+async def delete_reminder(device: str = Query(default=""),
+                          which: str = Query(default="")) -> dict:
+    """Removes one reminder or all of them.
+
+    Args:
+        device (str): Device id.
+        which (str): Id, time ("08:00") or a word from the text; empty for all.
+
+    Returns:
+        dict: ``{"ok": true, "device": ..., "removed": n}``.
+    """
+    dev = resolve_device(device)
+    removed = reminders.delete(dev, which)
+    await publish_soon(dev, reminders.soon_count(dev))
+    print(f"reminder[{dev}]: {len(removed)} entfernt", flush=True)
+    return {"ok": True, "device": dev, "removed": len(removed)}
+
+
+@app.get("/memory")
+def get_memory(device: str = Query(default="")) -> dict:
+    """Returns the learned memory of a device and the shared family memory.
+
+    Args:
+        device (str): Device id.
+
+    Returns:
+        dict: ``{"device": ..., "text": ..., "family": ...}``.
+    """
+    dev = resolve_device(device)
+    return {"device": dev, "text": prompting.memory_for(dev),
+            "family": prompting.family_memory()}
+
+
+@app.post("/memory")
+async def add_memory(device: str = Query(default=""),
+                     note: str = Query(default=""),
+                     scope: str = Query(default="child")) -> dict:
+    """Adds a parent's note to a memory, rewritten by the model.
+
+    The model decides whether the note is a lasting fact and merges it into the
+    list. A one-off note is dropped. See ``consolidate.update_from_note``.
+
+    Args:
+        device (str): Device id.
+        note (str): What the parent wrote.
+        scope (str): ``child`` for this device, ``family`` for both.
+
+    Returns:
+        dict: ``{"ok": true, "device": ..., "scope": ..., "text": ...}``.
+
+    Raises:
+        HTTPException: If the note is empty or the model call failed.
+    """
+    dev = resolve_device(device)
+    if not note.strip():
+        raise HTTPException(status_code=400, detail="missing note")
+    try:
+        text = await consolidate.update_from_note(dev, note, scope)
+    except Exception as exc:  # noqa: BLE001
+        print(f"memory[{dev}]: failed: {type(exc).__name__}: {exc}", flush=True)
+        raise HTTPException(status_code=502, detail="memory not updated") from exc
+    print(f"memory[{dev}]: Notiz aufgenommen ({scope}, {len(note)} Zeichen)",
+          flush=True)
+    return {"ok": True, "device": dev, "scope": scope, "text": text}
 
 
 @app.post("/forget")

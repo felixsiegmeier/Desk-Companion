@@ -29,12 +29,13 @@
   button:active { background: #38415c; }
   button.primary { background: var(--accent); color: #20180c; font-weight: 600; }
   button.on { outline: 2px solid var(--accent); }
+  button.tight { min-height: 40px; padding: 8px 12px; font-size: 15px; }
   textarea {
     width: 100%; min-height: 88px; resize: vertical; font: inherit;
     color: var(--ink); background: #151a24; border: 1px solid #2c3448;
     border-radius: 12px; padding: 12px;
   }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .row > * { flex: 1 1 auto; }
   .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
   .chips button { min-height: 40px; padding: 8px 12px; font-size: 15px; color: var(--dim); }
@@ -45,23 +46,31 @@
   .swatch.on { border-color: var(--ink); }
   label { display: flex; align-items: center; gap: 12px; margin-top: 12px; color: var(--dim); }
   input[type="range"] { flex: 1; accent-color: var(--accent); }
-  select, input[type="color"] {
+  select, input[type="color"], input[type="datetime-local"] {
     font: inherit; color: var(--ink); background: #2a3145; border: 0;
     border-radius: 10px; padding: 4px; min-height: 44px;
   }
   input[type="color"] { width: 64px; padding: 2px; }
+  pre.memo {
+    white-space: pre-wrap; word-break: break-word; font: inherit;
+    margin: 4px 0 0; color: var(--ink);
+  }
+  .item { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+  .item > .grow { flex: 1 1 auto; min-width: 0; }
+  .item button { flex: 0 0 auto; }
   .muted { color: var(--dim); font-size: 15px; }
   #toast {
     position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px);
     background: #2a3145; color: var(--ink); padding: 12px 18px; border-radius: 999px;
     opacity: 0; transition: .18s; pointer-events: none; font-size: 15px;
+    max-width: 90vw; text-align: center;
   }
   #toast.show { opacity: 1; transform: translateX(-50%); }
 </style>
 </head>
 <body>
 
-<h1>Roboter</h1>
+<h1 id="title">Roboter</h1>
 
 <div class="row" id="devices">
   <button data-dev="nora" class="on">Nora</button>
@@ -89,6 +98,44 @@
     Im Nachtmodus ist die Leiste aus und das Gesicht dunkel. Die erste
     Interaktion am Gerät beendet ihn.
   </div>
+</div>
+
+<h2>Erinnerungen</h2>
+<div class="card">
+  <div class="muted">
+    Zur eingestellten Zeit sagt das Gerät den Satz und behält ihn als Meldung,
+    bis ihn jemand gehört hat.
+  </div>
+  <textarea id="remtext" placeholder="Woran soll erinnert werden?"></textarea>
+  <label style="margin-top:10px">Wann
+    <input type="datetime-local" id="remtime" style="flex:1">
+  </label>
+  <div class="row" style="margin-top:10px">
+    <button class="primary" id="remadd">Erinnerung stellen</button>
+    <button id="remload">Aktualisieren</button>
+  </div>
+  <div id="reminders" style="margin-top:12px"></div>
+</div>
+
+<h2>Gedächtnis</h2>
+<div class="card">
+  <div class="muted">
+    Was das Gerät über die Kinder weiß. Eine Notiz hier wird vom Modell
+    eingeordnet und in die Liste gepflegt. Einmaliges wird weggelassen.
+  </div>
+  <div class="row" style="margin-top:12px">
+    <select id="memscope">
+      <option value="child">Nur dieses Kind</option>
+      <option value="family">Ganze Familie</option>
+    </select>
+  </div>
+  <textarea id="memnote" placeholder="Neue Notiz, z. B. „Mika hat jetzt ein Fahrrad“"
+            style="margin-top:10px"></textarea>
+  <div class="row" style="margin-top:10px">
+    <button class="primary" id="memadd">Ins Gedächtnis</button>
+    <button id="memload">Aktualisieren</button>
+  </div>
+  <div id="memory" style="margin-top:12px"></div>
 </div>
 
 <h2>Verlauf</h2>
@@ -147,15 +194,72 @@ const colours = {
   gelb: '#ffd200', gruen: '#00e628', tuerkis: '#00dcc8', blau: '#0050ff',
   violett: '#9600ff', rosa: '#ff288c'
 };
+// Each device has its own robot name; the app never mixes them.
+const names = { nora: 'Roboter', mika: 'Roboter' };
 let device = 'nora';
 let volumeStep = 8;
 let nightOn = false;
+let paused = false;
+
+function deviceName() { return names[device] || 'Roboter'; }
+
+function escapeHtml(text) {
+  return String(text == null ? '' : text)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+const toast = (msg) => {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 1800);
+};
+
+function applyName() {
+  const name = deviceName();
+  document.title = name;
+  document.getElementById('title').textContent = name;
+  document.getElementById('text').placeholder = 'Was soll ' + name + ' sagen?';
+  setPause(paused);
+}
 
 function setNight(value) {
   nightOn = value;
   const button = document.getElementById('night');
   button.textContent = nightOn ? 'Nachtmodus an' : 'Nachtmodus aus';
   button.classList.toggle('off', nightOn);
+}
+
+function setPause(value) {
+  paused = value;
+  const button = document.getElementById('pause');
+  button.textContent = deviceName() + (paused ? ' ist aus' : ' ist an');
+  button.classList.toggle('off', paused);
+}
+
+function setVolume(value) {
+  volumeStep = value;
+  document.getElementById('volume').value = String(value);
+  document.getElementById('volumelabel').textContent = value + ' von 10';
+}
+
+async function refreshPause() {
+  try {
+    const res = await fetch(`/pause?device=${device}`);
+    const data = await res.json();
+    setPause(data.paused);
+  } catch (err) {
+    /* offline: leave the button as it is */
+  }
+}
+
+async function refreshVolume() {
+  try {
+    const res = await fetch(`/volume?device=${device}`);
+    const data = await res.json();
+    setVolume(data.step);
+  } catch (err) {
+    /* offline: keep the shown value */
+  }
 }
 
 async function refreshNight() {
@@ -168,6 +272,73 @@ async function refreshNight() {
   }
 }
 
+/* -- Erinnerungen ------------------------------------------------------- */
+
+function pad(n) { return String(n).padStart(2, '0'); }
+
+function defaultReminderTime() {
+  const d = new Date(Date.now() + 3600 * 1000);
+  d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5, 0, 0);
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+         'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+
+function renderReminders(rows) {
+  const box = document.getElementById('reminders');
+  if (!rows || rows.length === 0) {
+    box.innerHTML = '<div class="muted">Keine Erinnerung gestellt.</div>';
+    return;
+  }
+  box.innerHTML = rows.map(function (row) {
+    return '<div class="item">' +
+      '<div class="grow"><b>' + escapeHtml(row.clock) + '</b>' +
+      '<div class="muted">' + escapeHtml(row.text) + '</div></div>' +
+      '<button class="tight" data-del="' + row.id + '">Weg</button>' +
+      '</div>';
+  }).join('');
+  box.querySelectorAll('[data-del]').forEach(function (b) {
+    b.onclick = async () => {
+      await fetch(`/reminders/delete?device=${device}&which=${b.dataset.del}`,
+                  { method: 'POST' });
+      toast('Gelöscht');
+      loadReminders();
+    };
+  });
+}
+
+async function loadReminders() {
+  try {
+    const res = await fetch(`/reminders?device=${device}`);
+    const data = await res.json();
+    renderReminders(data.reminders);
+  } catch (err) {
+    toast('Erinnerungen nicht erreichbar');
+  }
+}
+
+/* -- Gedächtnis --------------------------------------------------------- */
+
+function renderMemory(data) {
+  const box = document.getElementById('memory');
+  const block = (title, text) =>
+    '<div style="margin-bottom:12px"><div class="muted">' + title + '</div>' +
+    '<pre class="memo">' + escapeHtml(text || '—') + '</pre></div>';
+  box.innerHTML = block(deviceName(), data.text) +
+                  block('Familie (gilt für beide)', data.family);
+}
+
+async function loadMemory() {
+  try {
+    const res = await fetch(`/memory?device=${device}`);
+    const data = await res.json();
+    renderMemory(data);
+  } catch (err) {
+    toast('Gedächtnis nicht erreichbar');
+  }
+}
+
+/* -- Verlauf ------------------------------------------------------------ */
+
 function renderTurns(rows) {
   const box = document.getElementById('turns');
   if (!rows || rows.length === 0) {
@@ -179,14 +350,10 @@ function renderTurns(rows) {
     return '<div style="margin-bottom:12px">' +
       '<div class="muted">' + time + '</div>' +
       '<div><b>Kind:</b> ' + escapeHtml(row.said) + '</div>' +
-      '<div><b>Roboter:</b> ' + escapeHtml(row.reply) + '</div>' +
+      '<div><b>' + escapeHtml(deviceName()) + ':</b> ' +
+      escapeHtml(row.reply) + '</div>' +
       '</div>';
   }).join('');
-}
-
-function escapeHtml(text) {
-  return String(text == null ? '' : text)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 async function loadTurns() {
@@ -199,11 +366,7 @@ async function loadTurns() {
   }
 }
 
-function setVolume(value) {
-  volumeStep = value;
-  document.getElementById('volume').value = String(value);
-  document.getElementById('volumelabel').textContent = value + ' von 10';
-}
+/* -- Gerät -------------------------------------------------------------- */
 
 async function pushVolume(value) {
   const step = Math.max(0, Math.min(10, value));
@@ -214,32 +377,11 @@ async function pushVolume(value) {
   setVolume(data.step);
 }
 
-async function refreshVolume() {
-  try {
-    const res = await fetch(`/volume?device=${device}`);
-    const data = await res.json();
-    setVolume(data.step);
-  } catch (err) {
-    /* offline: keep the shown value */
-  }
-}
-let paused = false;
-
-async function refreshPause() {
-  try {
-    const res = await fetch(`/pause?device=${device}`);
-    const data = await res.json();
-    setPause(data.paused);
-  } catch (err) {
-    /* offline: leave the button as it is */
-  }
-}
-
-function setPause(value) {
-  paused = value;
-  const button = document.getElementById('pause');
-  button.textContent = paused ? 'Roboter ist aus' : 'Roboter ist an';
-  button.classList.toggle('off', paused);
+async function say(text) {
+  if (!text.trim()) return toast('Nichts zu sagen');
+  const url = `/say?device=${device}&text=${encodeURIComponent(text)}`;
+  const r = await fetch(url, { method: 'POST' });
+  toast(r.ok ? 'Gesagt' : 'Fehler');
 }
 
 document.getElementById('pause').onclick = async () => {
@@ -250,54 +392,10 @@ document.getElementById('pause').onclick = async () => {
   toast(data.paused ? 'Eingaben gesperrt' : 'Wieder an');
 };
 
-const toast = (msg) => {
-  const el = document.getElementById('toast');
-  el.textContent = msg; el.classList.add('show');
-  clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 1800);
-};
-
-document.getElementById('devices').addEventListener('click', (e) => {
-  const btn = e.target.closest('button[data-dev]');
-  if (!btn) return;
-  device = btn.dataset.dev;
-  for (const b of document.querySelectorAll('#devices button')) b.classList.toggle('on', b === btn);
-  refreshPause();
-  refreshVolume();
-  refreshNight();
-  document.getElementById('turns').innerHTML = '';
-});
-
-async function say(text) {
-  if (!text.trim()) return toast('Nichts zu sagen');
-  const url = `/say?device=${device}&text=${encodeURIComponent(text)}`;
-  const r = await fetch(url, { method: 'POST' });
-  toast(r.ok ? 'Gesagt' : 'Fehler');
-}
-
 document.getElementById('say').onclick = () => say(document.getElementById('text').value);
 document.querySelectorAll('[data-say]').forEach((b) => {
   b.onclick = () => say(b.dataset.say);
 });
-
-const sw = document.getElementById('swatches');
-for (const [name, hex] of Object.entries(colours)) {
-  const dot = document.createElement('button');
-  dot.className = 'swatch';
-  dot.style.background = hex;
-  dot.title = name;
-  dot.onclick = async () => {
-    const level = document.getElementById('level').value / 100;
-    const seconds = document.getElementById('seconds').value;
-    const url = `/light?device=${device}&colors=${name}&level=${level}&seconds=${seconds}`;
-    const r = await fetch(url, { method: 'POST' });
-    toast(r.ok ? `Licht ${name}` : 'Fehler');
-  };
-  sw.appendChild(dot);
-}
-
-refreshPause();
-refreshVolume();
-refreshNight();
 
 document.getElementById('volume').oninput = (event) => {
   setVolume(Number(event.target.value));
@@ -308,6 +406,56 @@ document.getElementById('volume').onchange = (event) => {
 document.getElementById('volminus').onclick = () => pushVolume(volumeStep - 1);
 document.getElementById('volplus').onclick = () => pushVolume(volumeStep + 1);
 document.getElementById('loadturns').onclick = loadTurns;
+document.getElementById('remload').onclick = loadReminders;
+document.getElementById('memload').onclick = loadMemory;
+
+document.getElementById('remadd').onclick = async () => {
+  const text = document.getElementById('remtext').value;
+  const at = document.getElementById('remtime').value;
+  if (!text.trim()) return toast('Nichts einzutragen');
+  if (!at) return toast('Bitte Zeit wählen');
+  const url = `/reminders?device=${device}&at=${encodeURIComponent(at)}` +
+              `&text=${encodeURIComponent(text)}`;
+  const res = await fetch(url, { method: 'POST' });
+  if (!res.ok) return toast('Fehler');
+  document.getElementById('remtext').value = '';
+  toast('Erinnerung gestellt');
+  loadReminders();
+};
+
+document.getElementById('memadd').onclick = async () => {
+  const note = document.getElementById('memnote').value;
+  if (!note.trim()) return toast('Nichts geschrieben');
+  const scope = document.getElementById('memscope').value;
+  toast('Das Modell ordnet ein …');
+  const url = `/memory?device=${device}&scope=${scope}` +
+              `&note=${encodeURIComponent(note)}`;
+  let res;
+  try {
+    res = await fetch(url, { method: 'POST' });
+  } catch (err) {
+    return toast('Dienst nicht erreichbar');
+  }
+  if (!res.ok) return toast('Fehler');
+  document.getElementById('memnote').value = '';
+  toast('Ins Gedächtnis aufgenommen');
+  loadMemory();
+};
+
+document.getElementById('devices').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-dev]');
+  if (!btn) return;
+  device = btn.dataset.dev;
+  for (const b of document.querySelectorAll('#devices button')) b.classList.toggle('on', b === btn);
+  applyName();
+  refreshPause();
+  refreshVolume();
+  refreshNight();
+  document.getElementById('turns').innerHTML = '';
+  loadReminders();
+  loadMemory();
+});
+
 document.getElementById('night').onclick = async () => {
   const res = await fetch(`/night?device=${device}&on=${nightOn ? 0 : 1}`,
                           { method: 'POST' });
@@ -334,6 +482,30 @@ document.getElementById('apply').onclick = async () => {
   const res = await fetch(url, { method: 'POST' });
   toast(res.ok ? `Licht ${hex}` : 'Fehler');
 };
+
+const sw = document.getElementById('swatches');
+for (const [name, hex] of Object.entries(colours)) {
+  const dot = document.createElement('button');
+  dot.className = 'swatch';
+  dot.style.background = hex;
+  dot.title = name;
+  dot.onclick = async () => {
+    const level = document.getElementById('level').value / 100;
+    const seconds = document.getElementById('seconds').value;
+    const url = `/light?device=${device}&colors=${name}&level=${level}&seconds=${seconds}`;
+    const r = await fetch(url, { method: 'POST' });
+    toast(r.ok ? `Licht ${name}` : 'Fehler');
+  };
+  sw.appendChild(dot);
+}
+
+applyName();
+refreshPause();
+refreshVolume();
+refreshNight();
+document.getElementById('remtime').value = defaultReminderTime();
+loadReminders();
+loadMemory();
 </script>
 </body>
 </html>
