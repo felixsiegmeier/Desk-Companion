@@ -12,6 +12,12 @@ namespace {
 
 constexpr size_t kChunkFrames = 240;
 
+// One poll() call per loop pass must outlast a face redraw (~31 ms at 40 MHz
+// SPI), or the I2S ring drains between passes and the phrase stretches. 1600
+// frames are 73 ms at 22.05 kHz. The buffer is static: 6 KB would not fit the
+// loop stack.
+constexpr size_t kPollFrames = 1600;
+
 i2s_chan_handle_t gTx = nullptr;
 const int16_t* gData = nullptr;
 size_t gCount = 0;
@@ -147,10 +153,10 @@ bool poll() {
     return false;
   }
 
-  int16_t out[kChunkFrames * 2];
+  static int16_t out[kPollFrames * 2];
   size_t frames = gCount - gPos;
-  if (frames > kChunkFrames) {
-    frames = kChunkFrames;
+  if (frames > kPollFrames) {
+    frames = kPollFrames;
   }
   double sum = 0.0;
   for (size_t i = 0; i < frames; ++i) {

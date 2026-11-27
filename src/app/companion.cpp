@@ -35,7 +35,13 @@ constexpr uint8_t kMaxFollowUps = 4;
 // Placeholder for the network round trip until the HTTP client exists.
 // Small pause before the blocking HTTP call so the LED switches visibly.
 constexpr uint32_t kThinkingMs = 150;
-constexpr size_t kAudioFrames = 480;  // 30 ms at 16 kHz
+// One read per loop pass. The pass also redraws the face, and a full frame
+// costs about 33 ms (draw 7 ms, display push 24 ms at 40 MHz SPI). The chunk
+// must outlast that, or the I2S ring drains between passes and the voice
+// stretches: 480 frames are only 22 ms at 22.05 kHz, and the reply played
+// 1.73x too slow. 1600 frames are 73 ms, enough cover for a redraw and a
+// stumble.
+constexpr size_t kAudioFrames = 1600;
 
 int16_t gAudioBuf[kAudioFrames];
 int16_t* gPhrase = nullptr;
