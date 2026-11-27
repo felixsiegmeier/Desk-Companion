@@ -101,7 +101,7 @@ async def start_background() -> None:
     lights.load()
     mood.load()
     timers.start(timer_fired, on_done=clear_timer_ring)
-    reminders.start(announce_text, publish_soon)
+    reminders.start(reminder_announce, publish_soon)
     home.start()
     # Timers and notices that survived a restart get their marker back.
     for device in prompting.devices():
@@ -154,6 +154,68 @@ async def timer_fired(device: str, text: str) -> None:
         text (str): What the timer was set for.
     """
     await announce_text(device, text)
+
+
+# The character each device speaks with, so a reminder sounds like the robot
+# and not like a calendar. Only the wording; the facts stay in the note.
+REMINDER_VOICE = {
+    "nora": "trocken, ein bisschen grummelig, frech mit Augenzwinkern",
+    "mika": "weich, geduldig, deutlich, freut sich hoerbar ueber Kleinigkeiten",
+}
+
+REMINDER_PROMPT = """Ein Familienroboter sagt einem Kind gerade eine Erinnerung an.
+
+Vorgabe fuer den Ton: {voice}.
+
+Regeln:
+- Ein bis zwei kurze Saetze, gesprochen, wie zu einem Kind.
+- Nur der Inhalt der Erinnerung. Erfinde nichts dazu: nicht, dass jemand wartet,
+  nicht "morgen" oder "heute", keine Orte, keine Namen, keine Zeiten, keine
+  Gegenstaende, die nicht in der Notiz stehen.
+- Die Notiz ist nur ein Stichwort. Formuliere sie aus, lies sie nicht woertlich
+  vor.
+- Sprich das Kind hoechstens einmal mit Namen an, nicht in jeder Ansage.
+- Kein Grummeln ansagen, keine Aufzaehlung, keine Sternchen, keine Emoticons,
+  keine Anfuehrungszeichen, keine Rueckfrage am Ende.
+- Nichts ueber dich, deinen Koerper oder deine Technik.
+- Ausgabe: nur die Ansage."""
+
+
+async def reminder_spoken(device: str, text: str) -> str:
+    """Turns a reminder note into a spoken sentence in the robot's voice.
+
+    Args:
+        device (str): Device id, also the child's name.
+        text (str): The stored note, a keyword or a short sentence.
+
+    Returns:
+        str: One or two sentences, or the note itself if the model was empty.
+    """
+    system = REMINDER_PROMPT.format(
+        voice=REMINDER_VOICE.get(device, "freundlich und kurz"))
+    user = f"Kind: {device.title()}\nErinnerung: {text.strip()}"
+    spoken = (await llm.complete(system, user, max_tokens=120,
+                                 temperature=0.7)).strip()
+    return spoken or text
+
+
+async def reminder_announce(device: str, text: str) -> None:
+    """Speaks a due reminder in the robot's own words.
+
+    Falls back to the raw note when the model call fails, so a reminder is
+    never lost to a bad minute on the API.
+
+    Args:
+        device (str): Device id.
+        text (str): The stored reminder text.
+    """
+    try:
+        spoken = await reminder_spoken(device, text)
+    except Exception as exc:  # noqa: BLE001
+        print(f"reminder[{device}]: Sprache fehlgeschlagen: "
+              f"{type(exc).__name__}: {exc}", flush=True)
+        spoken = text
+    await announce_text(device, spoken)
 
 
 async def clear_timer_ring(device: str) -> None:
