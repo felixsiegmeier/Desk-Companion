@@ -437,9 +437,9 @@ bool startSay(const char* ident) {
 
   char request[192];
   const int length = snprintf(request, sizeof(request),
-                              "GET /say/%s HTTP/1.1\r\nHost: %s:%u\r\n"
+                              "GET /say/%s?device=%s HTTP/1.1\r\nHost: %s:%u\r\n"
                               "Connection: close\r\n\r\n",
-                              ident, kServerHost, kServerPort);
+                              ident, kDeviceId, kServerHost, kServerPort);
   gClient.write(reinterpret_cast<const uint8_t*>(request), length);
 
   delete gReader;

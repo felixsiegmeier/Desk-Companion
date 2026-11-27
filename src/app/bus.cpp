@@ -143,12 +143,14 @@ void onMessage(char* topic, uint8_t* payload, unsigned int length) {
       ui::setTimer(left, total);
     }
   } else if (strcmp(slash + 1, "say") == 0) {
-    const unsigned int take =
-        length < sizeof(gAnnounce) - 1 ? length : sizeof(gAnnounce) - 1;
-    memcpy(gAnnounce, payload, take);
-    gAnnounce[take] = 0;
-    gHasAnnounce = take > 0;
-    Log.printf("mqtt: say %s\n", gAnnounce);
+    // The payload is the recording's name, but fetching it by name left the
+    // server's pending entry behind, and the next broker connect played it a
+    // second time. "pending" makes the device pull the oldest queued message
+    // instead, which is what empties the queue.
+    snprintf(gAnnounce, sizeof(gAnnounce), "pending");
+    gHasAnnounce = true;
+    Log.printf("mqtt: say (%.*s)\n", static_cast<int>(length),
+               reinterpret_cast<const char*>(payload));
   }
 }
 
