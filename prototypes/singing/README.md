@@ -8,7 +8,7 @@ deliberately a little off-key.
 ## Run
 
 ```sh
-cd .
+cd /path/to/desk-companion
 python3 -m venv prototypes/singing/.venv
 prototypes/singing/.venv/bin/pip install -r prototypes/singing/requirements.txt
 prototypes/singing/.venv/bin/python prototypes/singing/sing.py

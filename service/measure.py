@@ -11,7 +11,7 @@ import stt
 URL = "http://127.0.0.1:8080/turn_raw"
 
 
-async def run(wav: Path, device: str = "nora") -> None:
+async def run(wav: Path, device: str = "") -> None:
     started = time.monotonic()
     async with httpx.AsyncClient(timeout=90.0) as client:
         async with client.stream(

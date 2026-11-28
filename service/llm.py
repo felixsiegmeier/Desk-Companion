@@ -72,7 +72,7 @@ def _apply_cache(messages: list[dict]) -> None:
 
 
 FALLBACK_SYSTEM = (
-    "Du bist Roboter, ein kleiner freundlicher Schreibtischroboter. Antworte in "
+    "Du bist ein kleiner freundlicher Schreibtischroboter. Antworte in "
     "hoechstens vier kurzen deutschen Saetzen."
 )
 

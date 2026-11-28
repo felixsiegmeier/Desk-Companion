@@ -17,18 +17,29 @@ GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 MODEL = os.environ.get("GROQ_STT_MODEL", "whisper-large-v3")
 
 # Whisper decodes the start of the audio conditioned on this text, so the names
-# and places a child voice mangles most come back right ("Lidus" -> Mika,
-# "Ruppe" -> Roboter). Written as a sentence, not a bare list: fed a list,
-# Whisper tends to continue it on unclear audio and hands the list back as the
-# transcript. It is a fixed vocabulary and never the previous utterance, for
-# the same reason - old text makes it repeat itself on near-silence, which is
-# exactly the "Vielen Dank." hallucination already seen. `is_hint_echo` catches
-# the residue.
-HINT = (
-    "Ein Kind spricht mit dem kleinen Roboter Roboter. Es geht oft um Nora, "
-    "Mika, Mama, Papa, die Hunde Bella und Luna, und um Beispielstadt und Gross "
-    "Wokern."
-)
+# and places a child voice mangles most come back right (a mangled name is
+# corrected against a word the decoder has already seen). Written as a sentence,
+# not a bare list: fed a list, Whisper tends to continue it on unclear audio and
+# hands the list back as the transcript. It is a fixed vocabulary and never the
+# previous utterance, for the same reason - old text makes it repeat itself on
+# near-silence, which is exactly the "Vielen Dank." hallucination already seen.
+# `is_hint_echo` catches the residue.
+#
+# The real names, pets and places are local configuration: `STT_HINT` in the
+# `.env`. Unset, the decoder is conditioned on the robot alone.
+DEFAULT_HINT = "Ein Kind spricht mit dem kleinen Schreibtischroboter."
+
+
+def hint() -> str:
+    """Returns the decoder hint for Whisper.
+
+    Read at call time, not at import: the service loads its ``.env`` after the
+    modules are imported, so a module-level read would miss it.
+
+    Returns:
+        str: ``STT_HINT`` from the environment, or a generic sentence.
+    """
+    return os.environ.get("STT_HINT") or DEFAULT_HINT
 
 
 def _words(text: str) -> list[str]:
@@ -53,7 +64,7 @@ def is_hint_echo(text: str) -> bool:
     said = _words(text)
     if len(said) < 2:
         return False
-    known = set(_words(HINT))
+    known = set(_words(hint()))
     share = sum(1 for word in said if word in known) / len(said)
     return share >= 0.8
 
@@ -97,7 +108,7 @@ async def transcribe(wav: bytes, language: str = "de") -> str:
         "language": language,
         "response_format": "json",
         "temperature": "0",
-        "prompt": HINT,
+        "prompt": hint(),
     }
     files = {"file": ("audio.wav", wav, "audio/wav")}
     headers = {"Authorization": f"Bearer {key}"}

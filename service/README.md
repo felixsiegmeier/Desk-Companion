@@ -38,8 +38,7 @@ deploy can never wipe a conversation or a remembered fact.
 ## Deploy
 
 ```
-./deploy.sh                      # default user@192.0.2.10
-./deploy.sh felix@other-host
+./deploy.sh pi@<address>         # host is required
 ```
 
 Copies the code and restarts `desk-companion.service`. Prompt edits alone need no

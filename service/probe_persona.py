@@ -25,7 +25,7 @@ FLAGS = ("schreibtisch", "roboter", "display", "lautsprecher", "maschine", "gera
 
 
 async def main() -> None:
-    system = prompting.system_prompt("nora")
+    system = prompting.system_prompt(prompting.default_device())
     for question in QUESTIONS:
         answer = await llm.chat(question, None, system)
         emotion, colour, reply = speech.split_tag(answer)

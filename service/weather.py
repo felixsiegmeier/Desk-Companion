@@ -5,14 +5,32 @@ device should not depend on a signup that can expire. The same service also
 geocodes place names, so "Berlin" works without a local list of cities.
 """
 
+import os
+
 import httpx
 
-PLACE = "Beispielstadt"
-LATITUDE = 53.68624
-LONGITUDE = 12.43627
-
+# The home place is local configuration: a public repository should not name
+# where the family lives. `WEATHER_PLACE` is enough, it is geocoded once.
+# `WEATHER_LAT`/`WEATHER_LON` skip that lookup. Read at call time, the service
+# loads its `.env` after the modules are imported.
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
 _places: dict[str, tuple[float, float, str] | None] = {}
+
+
+def home() -> tuple[str, float, float] | None:
+    """Returns the configured home place, if there is one.
+
+    Returns:
+        tuple[str, float, float] | None: Name, latitude and longitude, or None
+        when ``WEATHER_PLACE`` is not set. Latitude and longitude are 0 when
+        only the name is configured; the caller geocodes it then.
+    """
+    place = os.environ.get("WEATHER_PLACE", "").strip()
+    if not place:
+        return None
+    latitude = float(os.environ.get("WEATHER_LAT", "0") or 0)
+    longitude = float(os.environ.get("WEATHER_LON", "0") or 0)
+    return place, latitude, longitude
 
 # WMO weather codes, the ones a German autumn actually produces.
 WMO = {
@@ -84,7 +102,7 @@ async def report(when: str = "heute", place: str = "") -> str:
 
     Args:
         when (str): ``heute`` or ``morgen``.
-        place (str): A place in Germany; empty means the home place.
+        place (str): A place in Germany; empty means the configured home place.
 
     Returns:
         str: What the child should hear.
@@ -92,12 +110,23 @@ async def report(when: str = "heute", place: str = "") -> str:
     Raises:
         RuntimeError: If the service answers with an error.
     """
-    latitude, longitude, name = LATITUDE, LONGITUDE, PLACE
+    configured = home()
     if place.strip():
         found = await locate(place)
         if found is None:
             return f"Den Ort {place.strip()} finde ich in Deutschland nicht."
         latitude, longitude, name = found
+    elif configured is None:
+        return ("Ich weiss nicht, wo du wohnst. Nenne mir eine Stadt, dann sehe "
+                "ich nach dem Wetter.")
+    else:
+        name, latitude, longitude = configured
+        if not latitude and not longitude:
+            found = await locate(name)
+            if found is None:
+                return ("Ich weiss nicht, wo du wohnst. Nenne mir eine Stadt, "
+                        "dann sehe ich nach dem Wetter.")
+            latitude, longitude, name = found
 
     async with httpx.AsyncClient(timeout=10.0) as client:
         response = await client.get(

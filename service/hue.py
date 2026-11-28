@@ -11,9 +11,26 @@ import os
 
 import httpx
 
-BRIDGE = os.environ.get("HUE_BRIDGE", "192.0.2.20")
+# Both come from the .env, read at call time: the service loads its `.env` after
+# the modules are imported, and no address of the house belongs in the code.
+def bridge() -> str:
+    """Returns the bridge address from ``HUE_BRIDGE``.
+
+    Returns:
+        str: Host name or IP of the bridge, empty if unset.
+    """
+    return os.environ.get("HUE_BRIDGE", "")
+
+
+def base() -> str:
+    """Returns the bridge API base URL.
+
+    Returns:
+        str: ``https://<bridge>/api``, with an empty host when unset.
+    """
+    return f"https://{bridge()}/api"
+
 KEY = os.environ.get("HUE_KEY", "")
-BASE = f"https://{BRIDGE}/api"
 # The bridge uses a self-signed certificate; the LAN is trusted here.
 VERIFY = False
 
@@ -65,7 +82,7 @@ async def group_brightness(name: str) -> int | None:
     for group, info in available.items():
         if wanted in normalise(group) or normalise(group) in wanted:
             async with httpx.AsyncClient(verify=VERIFY, timeout=10.0) as client:
-                response = await client.get(f"{BASE}/{token}/groups/{info['id']}")
+                response = await client.get(f"{base()}/{token}/groups/{info['id']}")
             if response.status_code != 200:
                 return None
             return (response.json().get("action") or {}).get("bri")
@@ -141,7 +158,7 @@ async def pair() -> str:
     """
     async with httpx.AsyncClient(verify=VERIFY, timeout=10.0) as client:
         response = await client.post(
-            BASE, json={"devicetype": "deskcompanion#rumpel"})
+            base(), json={"devicetype": "deskcompanion#robot"})
     data = response.json()
     if isinstance(data, list) and data and "success" in data[0]:
         return data[0]["success"]["username"]
@@ -161,7 +178,7 @@ async def lights() -> dict[str, dict]:
     if not token:
         raise RuntimeError("hue: kein Schluessel, Kopplung fehlt")
     async with httpx.AsyncClient(verify=VERIFY, timeout=10.0) as client:
-        response = await client.get(f"{BASE}/{token}/lights")
+        response = await client.get(f"{base()}/{token}/lights")
     data = response.json()
     if isinstance(data, list):
         raise RuntimeError(f"hue: {data}")
@@ -189,7 +206,7 @@ async def groups() -> dict[str, dict]:
     if not token:
         raise RuntimeError("hue: kein Schluessel, Kopplung fehlt")
     async with httpx.AsyncClient(verify=VERIFY, timeout=10.0) as client:
-        response = await client.get(f"{BASE}/{token}/groups")
+        response = await client.get(f"{base()}/{token}/groups")
     data = response.json()
     if isinstance(data, list):
         raise RuntimeError(f"hue: {data}")
@@ -238,10 +255,10 @@ async def set_group(name: str, on: bool, brightness: int | None = None,
         body["xy"] = [x, y]
 
     async with httpx.AsyncClient(verify=VERIFY, timeout=10.0) as client:
-        await client.put(f"{BASE}/{token}/groups/{info['id']}/action", json=body)
+        await client.put(f"{base()}/{token}/groups/{info['id']}/action", json=body)
         # Read back: the bridge keeps the old brightness when it is not part of
         # the command, and a wrong "brighter!" would otherwise go unnoticed.
-        after = await client.get(f"{BASE}/{token}/groups/{info['id']}")
+        after = await client.get(f"{base()}/{token}/groups/{info['id']}")
     state = (after.json() if after.status_code == 200 else {}).get("action", {})
     return _spoken_state(group_name, on, state.get("bri"))
 
@@ -288,7 +305,7 @@ async def set_light(name: str, on: bool, brightness: int | None = None,
             body["xy"] = [x, y]
 
     async with httpx.AsyncClient(verify=VERIFY, timeout=10.0) as client:
-        await client.put(f"{BASE}/{token}/lights/{info['id']}/state", json=body)
-        after = await client.get(f"{BASE}/{token}/lights/{info['id']}")
+        await client.put(f"{base()}/{token}/lights/{info['id']}/state", json=body)
+        after = await client.get(f"{base()}/{token}/lights/{info['id']}")
     state = (after.json() if after.status_code == 200 else {}).get("state", {})
     return _spoken_state(light_name, on, state.get("bri"))

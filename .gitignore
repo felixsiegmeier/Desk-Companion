@@ -1,29 +1,40 @@
+# --- PlatformIO, editor, OS ---
 .pio/
 .vscode/
 .DS_Store
 *.log
 
-# local secrets
+# --- Local secrets: WiFi, server address, API keys, OTA and sudo password ---
 include/secrets.h
-
-# service runtime state and secrets
 service/.env
+service/.env.local
+
+# --- Prompts: only the shared persona and the examples are tracked.
+# Child profiles, the curated family facts and the per-child personas describe
+# real people, so they live next to the code but never in the repository.
+service/prompts/*.md
+!service/prompts/persona_base.md
+!service/prompts/persona_locked.md
+
+# --- Working plan: device addresses and bench notes ---
+CURRENT_PLAN.md
+
+# --- Service runtime state: conversations, learned memory, tone, logs ---
 service/logs/
 service/media/
 service/state/
 service/memory/
 service/style/
+logs/
 
-# enclosure: local virtualenv and Python caches
+# --- Python ---
 .venv/
+enclosure/.venv/
 __pycache__/
+*.pyc
 
-# singing prototype: local virtualenv and generated audio
+# --- Prototype build output and generated media ---
 prototypes/singing/.venv/
 prototypes/singing/out/
-
-# faces prototype: generated previews
 prototypes/faces/out/
-
-# vad simulator build output
 prototypes/vad/out/

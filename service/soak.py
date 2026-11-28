@@ -9,6 +9,7 @@ Run on the Pi from the service directory.
 
 import asyncio
 import json
+import os
 import subprocess
 import time
 from pathlib import Path
@@ -17,13 +18,23 @@ import httpx
 import stt
 
 BASE = "http://127.0.0.1:8080"
-DEVICE = "nora"
+DEVICE = os.environ.get("DEFAULT_DEVICE", "")
 
 
 def restart_service() -> None:
-    """Restarts the service and waits until it answers."""
+    """Restarts the service and waits until it answers.
+
+    The password comes from ``DESK_SUDO_PASSWORD`` in the ``.env``; nothing is
+    hardcoded here.
+
+    Raises:
+        RuntimeError: If no password is configured.
+    """
+    password = os.environ.get("DESK_SUDO_PASSWORD", "")
+    if not password:
+        raise RuntimeError("DESK_SUDO_PASSWORD is not set")
     subprocess.run(["sudo", "-S", "systemctl", "restart", "desk-companion.service"],
-                   input=b"REDACTED-PASSWORD\n", check=False)
+                   input=f"{password}\n".encode(), check=False)
     for _ in range(20):
         time.sleep(1)
         try:

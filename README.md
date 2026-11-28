@@ -59,6 +59,13 @@ The product firmware needs `include/secrets.h` with the WiFi credentials and
 the server address. That file is gitignored; see `include/secrets.h` for the
 fields.
 
+The service needs `service/.env` (gitignored, template: `service/.env.example`)
+and one profile per child under `service/prompts/`. The repository ships no
+child profiles, no names and no places: copy the templates in
+`service/prompts/examples/` and fill in your own. Everything that names a
+person or a place — the profiles, the family facts, the robot names, the
+speech-to-text vocabulary and the home town — lives in those local files.
+
 Only one sketch runs at a time. Without `-e` the default environment builds
 `src/main.cpp`; each test environment builds its own `src/<name>.cpp` instead.
 

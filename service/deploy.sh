@@ -5,11 +5,15 @@
 # session files and .env are never sent. Wiping them from the laptop by accident
 # would be the expensive mistake, so they are excluded, not just ignored.
 #
-# Usage: ./deploy.sh [host]   (default user@192.0.2.10)
+# Usage: ./deploy.sh <user@host>
 
 set -euo pipefail
 
-HOST="${1:-user@192.0.2.10}"
+HOST="${1:-}"
+if [ -z "$HOST" ]; then
+  echo "usage: $0 <user@host>" >&2
+  exit 2
+fi
 DEST="~/desk-companion-service/"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 

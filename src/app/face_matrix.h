@@ -5,7 +5,7 @@
 // the field instead of snapping. Eyes carry a shine that follows the gaze,
 // cheeks, tongue and tears have their own colour, and every mood has a small
 // motion of its own (sparkles, a tear, Zs). Blinks, a gentle shimmer and the
-// speaking mouth run on top. Only the Mika build uses it (-DFACE_MATRIX).
+// speaking mouth run on top. Only the matrix build uses it (-DFACE_MATRIX).
 #pragma once
 
 #include <stdint.h>

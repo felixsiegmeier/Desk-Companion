@@ -52,7 +52,7 @@ The Obsidian vault is the project's planning layer:
 - `Projects/Desk Companion/Desk Companion — Server und Raspberry Pi.md` — server prerequisites
 - `00_Meta/Companion/Core.md` — durable user and project memory
 - `AGENTS.md` — vault-wide conventions (only relevant when editing the vault)
-- `00_Meta/copilot/copilot-conversations/agent__Okay..._let's_start_a_new_Project_for_an_IA-empowered_desk@20261120_161928.md` — planning chat from 2026-11-20
+- `00_Meta/copilot/copilot-conversations/` — planning chats, snapshots that may lag
 
 Read `_START.md` and the pin plan before changing hardware assumptions. When a hardware decision changes, update the pin plan and `_START.md` in the same task. Otherwise the vault is read-only. The chat transcript is a snapshot and may lag; `CURRENT_PLAN.md` and the vault notes are authoritative.
 

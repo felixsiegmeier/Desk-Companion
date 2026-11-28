@@ -15,7 +15,7 @@ namespace audio_in {
 namespace {
 
 // Digital gain on the microphone, from the build. 1.0 leaves the signal alone;
-// the Mika board runs open on a breadboard and sets more. The wake margin is an
+// the second board runs open on a breadboard and sets more. The wake margin is an
 // absolute count, so gain makes it easier to cross without touching the factor.
 constexpr float kMicGain = MIC_GAIN;
 

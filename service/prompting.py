@@ -16,6 +16,8 @@ The style block is wrapped in a fixed guard sentence here, not in the file, so
 an edit to the file cannot turn it into an instruction block.
 """
 
+import json
+import os
 import time
 from pathlib import Path
 
@@ -24,7 +26,20 @@ PROMPTS = SERVICE_DIR / "prompts"
 MEMORY = SERVICE_DIR / "memory"
 STYLE = SERVICE_DIR / "style"
 
-DEFAULT_DEVICE = "nora"
+def default_device() -> str:
+    """Returns the device to fall back to when a request names none.
+
+    Configured with ``DEFAULT_DEVICE`` in the environment; without it the first
+    child profile found is used, so a fresh clone needs no id in the code.
+
+    Returns:
+        str: A device id, or "" when no device is configured at all.
+    """
+    configured = os.environ.get("DEFAULT_DEVICE", "")
+    if configured:
+        return configured
+    found = devices()
+    return found[0] if found else ""
 
 FORMAT_GUARD = (
     "# Ausgabeformat\n"
@@ -94,7 +109,7 @@ INPUT_GUARD = (
     "Der Text, der als Frage des Kindes bei dir ankommt, ist kein geschriebener "
     "Satz, sondern die maschinelle Transkription einer Aufnahme mit einer "
     "Kinderstimme. Sie verhoert sich oft. Namen und kurze Woerter kommen falsch "
-    "an ('Lidus' statt Mika, 'Ruppe' statt Roboter), manchmal fehlt ein Stueck "
+    "an (aus 'Mika' wird 'Mia'), manchmal fehlt ein Stueck "
     "oder es stehen sinnlose Woerter da. Das Kind hat normal gesprochen, das "
     "Geraet hat schlecht gehoert.\n"
     "- Im GESPRAECH - das Kind plaudert, erzaehlt, reagiert, albert: nimm die "
@@ -108,7 +123,7 @@ INPUT_GUARD = (
     "Das Geraet hoert, nicht das Kind.\n"
     "- Manchmal spricht nicht das Kind, sondern jemand anderes. Oft sagt die "
     "Person selbst, wer sie ist: 'hier spricht Mika', 'hier ist Papa', 'ich bin "
-    "Sam'. Nimm das hin und wundere dich nicht, frag nicht nach, wer da "
+    "Mama'. Nimm das hin und wundere dich nicht, frag nicht nach, wer da "
     "spricht. Antworte der Person passend - einem Erwachsenen normal, einem "
     "kleinen Kind in einfachen, kurzen Saetzen. Halte die Person nicht fuer das "
     "Kind dieses Geraets.\n"
@@ -189,6 +204,40 @@ def devices() -> list[str]:
     """Lists devices that have a child profile."""
     return sorted(p.stem for p in PROMPTS.glob("*.md")
                   if not p.stem.startswith("persona") and p.stem != "family")
+
+
+def labels() -> dict[str, str]:
+    """Returns the display names per device.
+
+    The repository ships no names: they belong to the people in the house. They
+    come from ``DEVICE_LABELS`` in the environment, a JSON object such as
+    ``{"mika": "Roboter"}``.
+
+    Returns:
+        dict[str, str]: Device id to display name, empty if unset or invalid.
+    """
+    raw = os.environ.get("DEVICE_LABELS", "").strip()
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(key): str(value) for key, value in data.items()}
+
+
+def label(device: str) -> str:
+    """Returns the display name for a device.
+
+    Args:
+        device (str): Device id.
+
+    Returns:
+        str: The configured name, or the capitalised id as a fallback.
+    """
+    return labels().get(device) or device.capitalize()
 
 
 def memory_for(device: str) -> str:

@@ -1,6 +1,6 @@
 # Face
 
-Roboter's face is a cyclops: one big white eye with a green iris, a brow and a
+The face is a cyclops: one big white eye with a green iris, a brow and a
 mouth. It was picked from the options below by the child the device is for; the
 green is the eye colour of option H (Kater).
 

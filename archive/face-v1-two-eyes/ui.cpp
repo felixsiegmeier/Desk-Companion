@@ -275,7 +275,7 @@ void drawFace(uint32_t now) {
   gFaceParams.mouthOpen += (target.mouthOpen - gFaceParams.mouthOpen) * k;
 
   // The mouth follows playback only. In listening the microphone level still
-  // moves the strip, but Roboter must not look as if he were talking.
+  // moves the strip, but the robot must not look as if it were talking.
   const bool speaking = gState == State::kSpeaking;
   const float wanted = speaking && gLevel > 0.02f
                            ? 0.16f + gLevel * 0.80f

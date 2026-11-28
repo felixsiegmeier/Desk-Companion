@@ -436,8 +436,8 @@ _LIGHT_WORDS = (
 def is_abort_request(text: str) -> bool:
     """Tells whether the child explicitly asked to cancel the turn.
 
-    Covers the case the model kept missing: the speech was not for Roboter, or
-    Roboter should stop. "Schalte ab" aborts; "schalte das Licht ab" stays a
+    Covers the case the model kept missing: the speech was not for the robot, or
+    the robot should stop. "Schalte ab" aborts; "schalte das Licht ab" stays a
     light command.
 
     Args:
@@ -616,10 +616,29 @@ def sentence_end(buffer: str) -> int:
 
 # The character each device speaks with, so a reminder sounds like the robot
 # and not like a calendar. Only the wording; the facts stay in the note.
-REMINDER_VOICE = {
-    "nora": "trocken, ein bisschen grummelig, frech mit Augenzwinkern",
-    "mika": "weich, geduldig, deutlich, freut sich hoerbar ueber Kleinigkeiten",
-}
+# Per-device tone comes from ``REMINDER_VOICES`` in the environment (JSON,
+# id -> tone), the repository names no one.
+DEFAULT_REMINDER_VOICE = "freundlich und klar"
+
+
+def reminder_voice(device: str) -> str:
+    """Returns the reminder tone for a device.
+
+    Args:
+        device (str): Device id.
+
+    Returns:
+        str: The configured tone, or a neutral fallback.
+    """
+    raw = os.environ.get("REMINDER_VOICES", "").strip()
+    if raw:
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            data = None
+        if isinstance(data, dict) and device in data:
+            return str(data[device])
+    return DEFAULT_REMINDER_VOICE
 
 REMINDER_PROMPT = """Ein Familienroboter sagt einem Kind gerade eine Erinnerung an.
 
@@ -656,7 +675,7 @@ async def reminder_spoken(device: str, text: str) -> str:
         str: One or two sentences, or "" when the model gave nothing.
     """
     system = REMINDER_PROMPT.format(
-        voice=REMINDER_VOICE.get(device, "freundlich und kurz"))
+        voice=reminder_voice(device))
     user = f"Kind: {device.title()}\nErinnerung: {text.strip()}"
     try:
         spoken = await llm.complete(system, user, max_tokens=120,
@@ -1098,7 +1117,7 @@ class Spoken:
             for round_index in range(MAX_ROUNDS):
                 said: list[str] = []
                 # A tool turn is two model rounds, and the second one often
-                # repeats what the first already said: "Gute Nacht, Nora.
+                # repeats what the first already said: "Gute Nacht, Mika.
                 # Schlaf gut." was played twice, and the same thing happened to
                 # a joke that was tagged with a colour. The repetition sits at
                 # the *front* of the round, so leading sentences that repeat

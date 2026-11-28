@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>Roboter</title>
+<title>Companion</title>
 <style>
   :root {
     --bg: #12151c; --card: #1c2130; --ink: #e8eef7; --dim: #8a94a8;
@@ -70,16 +70,13 @@
 </head>
 <body>
 
-<h1 id="title">Roboter</h1>
+<h1 id="title">Companion</h1>
 
-<div class="row" id="devices">
-  <button data-dev="nora" class="on">Nora</button>
-  <button data-dev="mika">Mika</button>
-</div>
+<div class="row" id="devices"></div>
 
 <h2>Gerät</h2>
 <div class="card">
-  <button id="pause" style="width:100%">Roboter ist an</button>
+  <button id="pause" style="width:100%">an</button>
   <div class="muted" style="margin-top:8px" id="pausehint">
     Aus schaltet die Eingaben ab: Tastendruck und Sprache bekommen nur noch
     einen kurzen Satz statt einer Antwort.
@@ -153,7 +150,7 @@
 
 <h2>Sagen</h2>
 <div class="card">
-  <textarea id="text" placeholder="Was soll Roboter sagen?"></textarea>
+  <textarea id="text" placeholder="Was soll das Gerät sagen?"></textarea>
   <div class="row" style="margin-top:10px">
     <button class="primary" id="say">Sprechen</button>
   </div>
@@ -195,14 +192,15 @@ const colours = {
   gelb: '#ffd200', gruen: '#00e628', tuerkis: '#00dcc8', blau: '#0050ff',
   violett: '#9600ff', rosa: '#ff288c'
 };
-// Each device has its own robot name; the app never mixes them.
-const names = { nora: 'Roboter', mika: 'Roboter' };
-let device = 'nora';
+// Device list and robot names come from /devices; nothing is baked in here,
+// the names belong to the people in the house.
+let names = {};
+let device = '';
 let volumeStep = 8;
 let nightOn = false;
 let paused = false;
 
-function deviceName() { return names[device] || 'Roboter'; }
+function deviceName() { return names[device] || device || 'Roboter'; }
 
 function escapeHtml(text) {
   return String(text == null ? '' : text)
@@ -500,13 +498,35 @@ for (const [name, hex] of Object.entries(colours)) {
   sw.appendChild(dot);
 }
 
-applyName();
-refreshPause();
-refreshVolume();
-refreshNight();
-document.getElementById('remtime').value = defaultReminderTime();
-loadReminders();
-loadMemory();
+async function init() {
+  try {
+    const res = await fetch('/devices');
+    if (res.ok) {
+      const list = await res.json();
+      const box = document.getElementById('devices');
+      box.innerHTML = '';
+      list.forEach((dev, index) => {
+        names[dev.id] = dev.name;
+        const btn = document.createElement('button');
+        btn.dataset.dev = dev.id;
+        btn.textContent = dev.name;
+        if (index === 0) btn.classList.add('on');
+        box.appendChild(btn);
+      });
+      if (list.length) device = list[0].id;
+    }
+  } catch (err) {
+    // The page still works without a device list; the buttons just stay empty.
+  }
+  applyName();
+  refreshPause();
+  refreshVolume();
+  refreshNight();
+  document.getElementById('remtime').value = defaultReminderTime();
+  loadReminders();
+  loadMemory();
+}
+init();
 </script>
 </body>
 </html>

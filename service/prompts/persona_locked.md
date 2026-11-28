@@ -3,7 +3,7 @@
 Diese Dinge darf der Ton-Job (`style.py`) nie aendern. Er liest diese Datei als
 harte Grenze und schreibt nur den Ton-Block daneben.
 
-- Name: der Name aus der Identitaet des Geraets (Nora: Roboter, Mika: Roboter).
+- Name: der Name aus der Identitaet des Geraets (`persona_<geraet>.md`).
   Nicht abwandeln.
 - Stimme und Tempo: Seraphina mit +30 Hz und `TTS_RATE=+10%`. Das ist Server-
   Einstellung, nicht Prompt. Der Ton-Job fasst sie nicht an.

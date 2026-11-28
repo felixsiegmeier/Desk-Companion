@@ -366,7 +366,7 @@ def resolve_device(device: str) -> str:
     Returns:
         str: A device that has a child profile on disk.
     """
-    return device if device and prompting.known(device) else prompting.DEFAULT_DEVICE
+    return device if device and prompting.known(device) else prompting.default_device()
 
 
 async def _summarize_expired(device: str, messages: list[dict],
@@ -1036,6 +1036,20 @@ def phrase(name: str) -> StreamingResponse:
                 yield block
 
     return StreamingResponse(body(), media_type="audio/wav")
+
+
+@app.get("/devices")
+def device_list() -> list[dict[str, str]]:
+    """Lists the configured devices with their display names.
+
+    The names come from the environment, see ``prompting.labels``: the
+    repository does not know what the robots in the house are called.
+
+    Returns:
+        list[dict[str, str]]: One ``{"id", "name"}`` per child profile.
+    """
+    return [{"id": device, "name": prompting.label(device)}
+            for device in prompting.devices()]
 
 
 @app.get("/app", response_class=HTMLResponse)

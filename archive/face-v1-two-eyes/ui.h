@@ -105,7 +105,7 @@ void setTimer(uint16_t secondsLeft, uint16_t totalSeconds);
  * Sets the current audio activity, 0..1.
  *
  * The microphone level while listening, the playback level while speaking. The
- * stick follows it in every state; the mouth only while Roboter speaks.
+ * stick follows it in every state; the mouth only while the robot speaks.
  */
 void setLevel(float level);
 

@@ -4,7 +4,7 @@ The printable shell for the desk companion, modelled with
 [build123d](https://build123d.readthedocs.io). Everything is parametric:
 `params.py` holds every dimension, the part modules only build from it.
 
-Target is `~/Documents/Obsidian Vault/Attachments/desk-companion-zielbild-2.png`:
+Target is the `zielbild` reference in the project vault (`Attachments/`):
 a broad pebble, mint body, cream faceplate, coral button.
 
 ![body a](export/preview/body_a.png)

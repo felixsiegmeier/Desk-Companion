@@ -1,6 +1,6 @@
 """A colour of its own, now and then: rarity is a budget, not a wish.
 
-Roboter may underline a sentence with a colour on its own strip - sky blue for
+The robot may underline a sentence with a colour on its own strip - sky blue for
 the weather, sun yellow for the sun. The child asked for exactly that: the
 *possibility* always there, used only occasionally.
 
